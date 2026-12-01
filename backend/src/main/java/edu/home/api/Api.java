@@ -1,0 +1,60 @@
+package edu.home.api;
+import edu.home.services.Workspace;
+import com.fasterxml.jackson.databind.node.*;
+import jakarta.servlet.http.*;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+import java.security.MessageDigest;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+@RestController @RequestMapping("/api")
+class Api {
+    final Workspace w;
+    Api(Workspace w){this.w=w;}
+    String user(HttpServletRequest req,boolean admin){
+        var s=req.getSession(false);String name=s==null?null:(String)s.getAttribute("user");
+        if(name==null)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"请先登录");
+        if(admin&&!name.equals("admin"))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"需要管理员权限");
+        return name;
+    }
+    @PostMapping("/session") Object login(@RequestBody ObjectNode in,HttpServletRequest req){
+        String name=in.path("username").asText();
+        String password=switch(name){case "admin"->System.getenv("SMART_HOME_ADMIN_PASSWORD");case "member"->System.getenv("SMART_HOME_MEMBER_PASSWORD");default->null;};
+        if(password==null||password.isBlank()||!MessageDigest.isEqual(password.getBytes(StandardCharsets.UTF_8),in.path("password").asText().getBytes(StandardCharsets.UTF_8)))
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"账号或密码错误");
+        var old=req.getSession(false);if(old!=null)old.invalidate();req.getSession().setAttribute("user",name);return Map.of("username",name,"role",name);
+    }
+    @GetMapping("/session") Object session(HttpServletRequest q){return Map.of("role",user(q,false));}
+    @DeleteMapping("/session") @ResponseStatus(HttpStatus.NO_CONTENT) void logout(HttpServletRequest q){user(q,false);q.getSession().invalidate();}
+    @GetMapping("/workspace") Object state(HttpServletRequest q){user(q,false);return w.state();}
+    @GetMapping("/floorplan") Object plan(HttpServletRequest q){user(q,false);return w.layout();}
+    @PutMapping("/floorplan") Object plan(@RequestBody ObjectNode in,HttpServletRequest q){user(q,true);return w.layout(in);}
+    @GetMapping("/devices") Object devices(HttpServletRequest q){user(q,false);return w.devices();}
+    @GetMapping("/devices/{id}/state") Object device(@PathVariable String id,HttpServletRequest q){user(q,false);return w.device(id);}
+    @GetMapping("/devices/{id}/state-logs") Object logs(@PathVariable String id,HttpServletRequest q){user(q,false);return w.deviceLogs(id);}
+    @GetMapping("/devices/{id}/temperature") Object temperature(@PathVariable String id,@RequestParam(defaultValue="60") int minutes,HttpServletRequest q){
+        user(q,false);return w.temperatureHistory(id,minutes);
+    }
+    @PostMapping("/devices/{id}/commands") Object command(@PathVariable String id,@RequestBody ObjectNode in,HttpServletRequest q){return w.command(user(q,false),id,in);}
+    @GetMapping("/commands/{id}") Object lookup(@PathVariable String id,HttpServletRequest q){return w.commandResult(user(q,false),id);}
+    @PutMapping("/devices/{id}/simulator") Object simulate(@PathVariable String id,@RequestBody ObjectNode in,HttpServletRequest q){user(q,true);return w.simulate(id,in);}
+    @GetMapping("/env/latest") Object env(HttpServletRequest q){user(q,false);return w.environment();}
+    @PutMapping("/env/latest") Object env(@RequestBody ObjectNode in,HttpServletRequest q){user(q,true);return w.environment(in);}
+    @GetMapping("/scenes") Object scenes(HttpServletRequest q){user(q,false);return w.scenes();}
+    @PutMapping("/scenes/{id}") Object scene(@PathVariable String id,@RequestBody ObjectNode in,HttpServletRequest q){user(q,true);return w.scene(id,in);}
+    @PostMapping("/scenes") Object run(@RequestBody ObjectNode in,HttpServletRequest q){return w.run(user(q,false),in,false);}
+    @PostMapping("/scenes/preview") Object preview(@RequestBody ObjectNode in,HttpServletRequest q){return w.run(user(q,false),in,true);}
+    @GetMapping("/scene-runs/{id}") Object run(@PathVariable String id,HttpServletRequest q){user(q,false);return w.sceneRun(id);}
+    @PostMapping("/scene-runs/{id}/retry/{index}") Object retry(@PathVariable String id,@PathVariable int index,HttpServletRequest q){user(q,false);return w.retry(id,index);}
+    @GetMapping("/rooms") Object rooms(HttpServletRequest q){user(q,false);return w.layout().get("rooms");}
+    @GetMapping("/furniture-types") Object types(HttpServletRequest q){user(q,false);return w.catalog();}
+    @PostMapping("/robot") Object robot(@RequestBody ObjectNode in,HttpServletRequest q){user(q,false);return w.robot(in);}
+    @PostMapping("/robot/check") Object checkRobot(@RequestBody ObjectNode in,HttpServletRequest q){
+        user(q,in.has("layout"));return w.checkRobot(in);
+    }
+    @PostMapping("/furniture-types/{id}") Object catalog(@PathVariable String id,@RequestBody ObjectNode in,HttpServletRequest q){user(q,true);return w.catalog(id,in,false);}
+    @PutMapping("/furniture-types/{id}") Object editType(@PathVariable String id,@RequestBody ObjectNode in,HttpServletRequest q){user(q,true);return w.catalog(id,in,true);}
+    @DeleteMapping("/furniture-types/{id}") @ResponseStatus(HttpStatus.NO_CONTENT)
+    void deleteType(@PathVariable String id,HttpServletRequest q){user(q,true);w.deleteType(id);}
+}

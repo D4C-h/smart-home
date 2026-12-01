@@ -1,0 +1,213 @@
+{
+  "layout": {
+    "rooms": [
+      {
+        "id": "living",
+        "name": "客厅",
+        "x": 40,
+        "y": 35,
+        "width": 320,
+        "height": 190,
+        "tone": "sand"
+      },
+      {
+        "id": "kitchen",
+        "name": "厨房",
+        "x": 40,
+        "y": 225,
+        "width": 130,
+        "height": 110,
+        "tone": "sage"
+      },
+      {
+        "id": "dining",
+        "name": "餐厅",
+        "x": 170,
+        "y": 225,
+        "width": 190,
+        "height": 110,
+        "tone": "sand"
+      },
+      {
+        "id": "bedroom",
+        "name": "主卧",
+        "x": 360,
+        "y": 35,
+        "width": 220,
+        "height": 150,
+        "tone": "sage"
+      },
+      {
+        "id": "study",
+        "name": "次卧",
+        "x": 360,
+        "y": 185,
+        "width": 220,
+        "height": 150,
+        "tone": "lilac"
+      }
+    ],
+    "furniture": [
+      {
+        "id": "living-sofa",
+        "type": "sofa",
+        "roomId": "living",
+        "x": 58,
+        "y": 93
+      },
+      {
+        "id": "living-table",
+        "type": "table",
+        "roomId": "living",
+        "x": 140,
+        "y": 91
+      },
+      {
+        "id": "dining-table",
+        "type": "table",
+        "roomId": "dining",
+        "x": 105,
+        "y": 51
+      },
+      {
+        "id": "bedroom-bed",
+        "type": "bed",
+        "roomId": "bedroom",
+        "x": 149,
+        "y": 57
+      },
+      {
+        "id": "study-bed",
+        "type": "bed",
+        "roomId": "study",
+        "x": 143,
+        "y": 63
+      },
+      {
+        "id": "ac-living",
+        "roomId": "living",
+        "type": "airConditioner",
+        "x": 221,
+        "y": 46
+      },
+      {
+        "id": "light-living",
+        "roomId": "living",
+        "type": "light",
+        "x": 141,
+        "y": 91
+      },
+      {
+        "id": "curtain-bedroom",
+        "roomId": "bedroom",
+        "type": "curtain",
+        "x": 86,
+        "y": 36
+      },
+      {
+        "id": "light-study",
+        "roomId": "study",
+        "type": "light",
+        "x": 75,
+        "y": 45
+      }
+    ],
+    "version": 1,
+    "walls": []
+  },
+  "catalog": {
+    "airConditioner": {
+      "name": "壁挂空调",
+      "category": "设备",
+      "icon": "cooling",
+      "detail": "温度 · 模式 · 风速",
+      "width": 42,
+      "height": 25,
+      "capabilities": {
+        "power": [
+          false,
+          true
+        ],
+        "targetTemp": [
+          16,
+          30
+        ],
+        "mode": [
+          "制冷",
+          "制热",
+          "送风",
+          "除湿"
+        ],
+        "fan": [
+          "自动",
+          "低",
+          "中",
+          "高"
+        ]
+      }
+    },
+    "light": {
+      "name": "智能吊灯",
+      "category": "设备",
+      "icon": "light",
+      "detail": "开关 · 亮度 · 色温",
+      "width": 32,
+      "height": 32,
+      "capabilities": {
+        "power": [
+          false,
+          true
+        ],
+        "brightness": [
+          0,
+          100
+        ],
+        "colorTemp": [
+          2700,
+          6500
+        ]
+      }
+    },
+    "curtain": {
+      "name": "电动窗帘",
+      "category": "设备",
+      "icon": "curtain",
+      "detail": "开合度",
+      "width": 42,
+      "height": 26,
+      "capabilities": {
+        "opening": [
+          0,
+          100
+        ]
+      }
+    },
+    "sofa": {
+      "name": "双人沙发",
+      "category": "家具",
+      "icon": "sofa",
+      "detail": "180 × 85 cm",
+      "width": 42,
+      "height": 82,
+      "capabilities": {}
+    },
+    "bed": {
+      "name": "双人床",
+      "category": "家具",
+      "icon": "bed",
+      "detail": "200 × 150 cm",
+      "width": 79,
+      "height": 62,
+      "capabilities": {}
+    },
+    "table": {
+      "name": "餐桌",
+      "category": "家具",
+      "icon": "table",
+      "detail": "120 × 75 cm",
+      "width": 62,
+      "height": 48,
+      "capabilities": {}
+    }
+  }
+}

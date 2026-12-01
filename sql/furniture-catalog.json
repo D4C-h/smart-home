@@ -1,0 +1,21 @@
+{
+  "armchair": {"name":"单人扶手椅","category":"家具","icon":"sofa","detail":"客厅 · 76 × 76 cm","width":38,"height":38,"capabilities":{}},
+  "coffeeTable": {"name":"茶几","category":"家具","icon":"table","detail":"客厅 · 100 × 52 cm","width":50,"height":26,"capabilities":{}},
+  "tvConsole": {"name":"电视柜","category":"家具","icon":"screen","detail":"客厅 · 150 × 42 cm","width":75,"height":21,"capabilities":{}},
+  "sideTable": {"name":"边几","category":"家具","icon":"table","detail":"客厅 · 46 × 46 cm","width":23,"height":23,"capabilities":{}},
+  "plant": {"name":"落地绿植","category":"家具","icon":"plant","detail":"客厅 · 42 × 42 cm","width":21,"height":21,"capabilities":{}},
+  "diningChair": {"name":"餐椅","category":"家具","icon":"chair","detail":"餐厅 · 44 × 46 cm","width":22,"height":23,"capabilities":{}},
+  "sideboard": {"name":"餐边柜","category":"家具","icon":"cabinet","detail":"餐厅 · 110 × 40 cm","width":55,"height":20,"capabilities":{}},
+  "singleBed": {"name":"单人床","category":"家具","icon":"bed","detail":"卧室 · 90 × 186 cm","width":45,"height":93,"capabilities":{}},
+  "nightstand": {"name":"床头柜","category":"家具","icon":"cabinet","detail":"卧室 · 46 × 42 cm","width":23,"height":21,"capabilities":{}},
+  "wardrobe": {"name":"双门衣柜","category":"家具","icon":"wardrobe","detail":"卧室 · 120 × 56 cm","width":60,"height":28,"capabilities":{}},
+  "desk": {"name":"书桌","category":"家具","icon":"table","detail":"书房 · 110 × 56 cm","width":55,"height":28,"capabilities":{}},
+  "officeChair": {"name":"办公椅","category":"家具","icon":"chair","detail":"书房 · 56 × 56 cm","width":28,"height":28,"capabilities":{}},
+  "bookshelf": {"name":"开放书架","category":"家具","icon":"shelf","detail":"书房 · 80 × 34 cm","width":40,"height":17,"capabilities":{}},
+  "shoeCabinet": {"name":"玄关鞋柜","category":"家具","icon":"cabinet","detail":"玄关 · 88 × 32 cm","width":44,"height":16,"capabilities":{}},
+  "kitchenCounter": {"name":"厨房操作台","category":"家具","icon":"cabinet","detail":"厨房 · 120 × 56 cm","width":60,"height":28,"capabilities":{}},
+  "sink": {"name":"洗手台","category":"家具","icon":"sink","detail":"卫浴 · 58 × 48 cm","width":29,"height":24,"capabilities":{}},
+  "bathtub": {"name":"独立浴缸","category":"家具","icon":"bath","detail":"卫浴 · 148 × 70 cm","width":74,"height":35,"capabilities":{}},
+  "laundryCabinet": {"name":"洗衣收纳柜","category":"家具","icon":"wardrobe","detail":"阳台 · 60 × 46 cm","width":30,"height":23,"capabilities":{}},
+  "refrigerator": {"name":"智能冰箱","category":"设备","icon":"refrigerator","detail":"冷藏温度 · 70 × 68 cm","width":35,"height":34,"capabilities":{"power":[false,true],"targetTemp":[2,8]}}
+}
