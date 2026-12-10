@@ -10,6 +10,7 @@ const username=ref('admin'),password=ref(''),starting=ref(true)
 const pages={space:'户型与家具',devices:'设备控制',scenes:'场景策略'}
 const page=ref('space')
 const editingLayout=ref(false)
+const layoutDirty=ref(false)
 const toolPanel=ref(null)
 const toolBody=ref(null)
 let timer,active=true
@@ -19,7 +20,7 @@ function syncPage(showPanel=false) {
   page.value=Object.hasOwn(pages,section)?section:'space'
   if(showPanel)nextTick(()=>{
     if(toolBody.value)toolBody.value.scrollTop=0
-    if(window.matchMedia('(max-width: 960px)').matches)toolPanel.value?.scrollIntoView({block:'start'})
+    if(window.matchMedia('(max-width: 1100px)').matches)toolPanel.value?.scrollIntoView({block:'start'})
   })
 }
 async function poll(){
@@ -33,7 +34,7 @@ onMounted(async()=>{
 })
 onBeforeUnmount(()=>{active=false;clearTimeout(timer);window.removeEventListener('hashchange',syncPage)})
 function login(){act(async()=>{role.value=(await api('/session','POST',{username:username.value,password:password.value})).role;password.value='';await refresh()})}
-function logout(){act(async()=>{await api('/session','DELETE');role.value='';home.value=null;editingLayout.value=false})}
+function logout(){act(async()=>{await api('/session','DELETE');role.value='';home.value=null;editingLayout.value=false;layoutDirty.value=false})}
 function openDevice(id){
   selected.value=id
   window.location.hash='/devices'
@@ -61,10 +62,10 @@ function openDevice(id){
         <div><h1>家居工作台</h1><p>{{home.layout.rooms.length}} 个房间 · {{home.layout.furniture.length}} 件物品</p></div>
       </div>
       <div class="workspace-layout">
-        <SpaceModule v-model:editing="editingLayout" @open-device="openDevice"/>
+        <SpaceModule v-model:editing="editingLayout" @layout-dirty="layoutDirty=$event" @open-device="openDevice"/>
         <aside ref="toolPanel" class="panel workspace-tools" :aria-label="pages[page]">
           <div ref="toolBody" class="workspace-tools-body">
-            <div v-show="page==='space'"><Inventory :layout-editing="editingLayout" @open-device="openDevice"/></div>
+            <div v-show="page==='space'"><Inventory :layout-dirty="layoutDirty" @open-device="openDevice"/></div>
             <div v-show="page==='devices'"><LiveDevices/></div>
             <div v-show="page==='scenes'"><LiveScenes/></div>
           </div>
@@ -74,16 +75,37 @@ function openDevice(id){
   </main>
 </template>
 <style>
-.live{padding:18px;margin-block:12px}.device-workspace{max-width:840px}.live h2,.live h3{margin-bottom:10px}.live p{color:var(--muted);font-size:13px;margin-block:8px}.live input,.live select,.selection-tools input{min-width:0;max-width:100%;padding:6px;border:1px solid var(--line);border-radius:6px;background:white}.live button,.controls button,.selection-tools button,.error button{padding:6px 10px;border:1px solid var(--line);border-radius:7px;background:var(--tint);color:var(--accent)}.live label{display:inline-grid;gap:3px;font-size:13px;margin:4px}.control,.controls{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-block:7px}.control label{flex:1}.live summary{cursor:pointer;font-weight:600}.live table{width:100%;font-size:13px;text-align:left}.live td{border-bottom:1px solid var(--line);padding:5px}.scene-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}.scene-cards article{padding:12px;background:#f5f6ef;border-radius:9px}.login{max-width:390px;margin:10vh auto;display:grid;gap:12px}.error{position:sticky;top:0;z-index:8;background:#fff0db;padding:12px;border-radius:8px}.live input[type=number]{width:85px}
+.live {padding:20px;}
+.live h2 {font-size:19px;}
+.live p {color:var(--muted);font-size:13px;}
+.live input,.live select,.selection-tools input {min-width:0;max-width:100%;padding:6px;border:1px solid var(--line);border-radius:6px;background:white;}
+.live button,.controls button,.selection-tools button,.error button {padding:6px 10px;border:1px solid var(--line);border-radius:7px;background:var(--tint);color:var(--accent);}
+.live input:not([type=checkbox]),.live select {width:100%;min-height:36px;padding:7px 9px;border-radius:8px;}
+.live button {min-height:34px;background:var(--surface);font-size:13px;white-space:nowrap;}
+.live button:hover:not(:disabled),.live button[aria-expanded=true] {border-color:#b4cbb9;background:var(--tint);}
+.live button.primary-button {background:var(--accent);border-color:var(--accent);color:white;}
+.live button.primary-button:hover:not(:disabled) {background:#194c38;border-color:#194c38;}
+.live label {display:grid;min-width:0;gap:5px;font-size:13px;}
+.live summary {cursor:pointer;font-weight:600;}
+.panel-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px;}
+.panel-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;}
+.panel-fields .full-width {grid-column:1 / -1;}
+.live .check-field {display:flex;align-items:center;gap:7px;}
+.check-field input {flex:none;margin:0;accent-color:var(--accent);}
+.panel-inset {min-width:0;padding:13px;border:1px solid var(--line);border-radius:10px;background:#f8faf6;}
+.live .panel-empty {padding:12px 0;}
+.controls {display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-block:7px;}
+.login {max-width:390px;margin:10vh auto;display:grid;gap:12px;}
+.error {position:sticky;top:0;z-index:8;background:#fff0db;padding:12px;border-radius:8px;}
 </style>
 <style scoped>
-.workspace-layout {display:grid;grid-template-columns:minmax(0,1fr) clamp(280px,25vw,365px);gap:16px;align-items:stretch;}
+.workspace-layout {display:grid;grid-template-columns:minmax(0,1fr) clamp(350px,30vw,440px);gap:16px;align-items:stretch;}
 .workspace-tools {position:relative;min-height:0;scroll-margin-top:12px;}
-.workspace-tools-body {position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;}
+.workspace-tools-body {position:absolute;inset:0;overflow:auto;border-radius:inherit;overscroll-behavior:contain;scrollbar-gutter:stable;}
 .workspace-tools :deep(.live) {border:0;border-radius:0;box-shadow:none;background:transparent;margin:0;}
 .workspace-tools :deep(.live + .live) {border-top:1px solid var(--line);}
-@media (max-width:960px) {
+@media (max-width:1100px) {
   .workspace-layout {grid-template-columns:minmax(0,1fr);}
-  .workspace-tools-body {position:static;overflow:visible;}
+  .workspace-tools-body {position:static;overflow:visible;scrollbar-gutter:auto;}
 }
 </style>

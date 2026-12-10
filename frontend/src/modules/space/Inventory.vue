@@ -1,14 +1,15 @@
 <script setup>
 import {ref, computed, watch} from 'vue'
-import {home,role,api,act,refresh} from '../../shared/home.js'
+import {home,role,api,act,refresh,saving,deviceStatus} from '../../shared/home.js'
 import AppIcon from '../../shared/AppIcon.vue'
 import {icons} from '../../shared/icons.js'
 import {robotType} from './floorPlan.js'
 const emit=defineEmits(['open-device'])
-defineProps({layoutEditing:Boolean})
+const props=defineProps({layoutDirty:Boolean})
 
 const room=ref(''), keyword=ref(''), category=ref('')
 const uploadFile=ref(null), preview=ref(null), uploading=ref(false)
+const activeTool=ref('')
 const editor=ref(null), editing=ref(false), templateId=ref(''), sourceId=ref('light'), capabilityText=ref('')
 const rows=computed(()=>home.value.layout.furniture.filter(item=>{
   const type=home.value.catalog[item.type]
@@ -17,6 +18,8 @@ const rows=computed(()=>home.value.layout.furniture.filter(item=>{
 }))
 const roomNames=computed(()=>Object.fromEntries(home.value.layout.rooms.map(r=>[r.id,r.name])))
 const deviceMap=computed(()=>Object.fromEntries(home.value.devices.map(d=>[d.id,d])))
+const importBlocked=computed(()=>props.layoutDirty||saving.value||uploading.value)
+const previewStale=computed(()=>preview.value!==null && preview.value.version!==home.value.layout.version)
 watch(()=>home.value.catalog,catalog=>{
   if(!catalog[sourceId.value])sourceId.value=Object.keys(catalog)[0] || ''
 },{immediate:true})
@@ -43,17 +46,19 @@ function download(format) {
   })
 }
 
-async function sendFile(file,dryRun) {
+async function sendFile(file,dryRun,version) {
   const body=new FormData()
   body.append('file',file)
-  const response=await responseData(await fetch('/api/furniture/import?dryRun='+dryRun,{method:'POST',body}))
+  const query=new URLSearchParams({dryRun})
+  if(version!==undefined)query.set('version',version)
+  const response=await responseData(await fetch('/api/furniture/import?'+query,{method:'POST',body}))
   return response.json()
 }
 async function chooseFile(event) {
   const file=event.target.files[0]
   event.target.value=''
-  preview.value=null
-  if(!file)return
+  if(!file||importBlocked.value)return
+  clearImport()
   uploading.value=true
   try {
     await act(async()=>{
@@ -63,16 +68,24 @@ async function chooseFile(event) {
     })
   } finally { uploading.value=false }
 }
+function clearImport() {
+  preview.value=null
+  uploadFile.value=null
+}
 async function confirmImport() {
+  if(importBlocked.value||previewStale.value||!preview.value)return
+  saving.value=true
   uploading.value=true
   try {
     await act(async()=>{
-      await sendFile(uploadFile.value,false)
-      preview.value=null
-      uploadFile.value=null
+      await sendFile(uploadFile.value,false,preview.value.version)
+      clearImport()
       await refresh()
     })
-  } finally {uploading.value=false}
+  } finally {
+    uploading.value=false
+    saving.value=false
+  }
 }
 
 function prepare(edit) {
@@ -106,46 +119,84 @@ function deleteType() {
 <template>
   <section class="panel live">
     <h2>物品清单</h2>
-    <div class="controls">
-      <input v-model="keyword" aria-label="按物品名称搜索" placeholder="按物品名称搜索">
+    <div class="inventory-filters panel-fields">
+      <label class="inventory-search full-width">
+        <AppIcon name="search" />
+        <input v-model="keyword" type="search" aria-label="按物品名称搜索" placeholder="按物品名称搜索">
+      </label>
       <select v-model="room" aria-label="按房间筛选"><option value="">全部房间</option><option v-for="r in home.layout.rooms" :key="r.id" :value="r.id">{{r.name}}</option></select>
       <select v-model="category" aria-label="按类别筛选"><option value="">全部类别</option><option>设备</option><option>家具</option></select>
-      <button @click="download('json')">导出 JSON</button><button @click="download('csv')">导出 CSV</button>
     </div>
-    <div class="inventory-table"><table><thead><tr><th>物品</th><th>房间</th><th>坐标</th><th>设备状态</th></tr></thead>
-      <tbody><tr v-for="item in rows" :key="item.id">
-        <td>{{item.name||home.catalog[item.type].name}}</td><td>{{roomNames[item.roomId]}}</td><td>{{item.x}}, {{item.y}}</td>
-        <td><button v-if="deviceMap[item.id]" @click="emit('open-device',item.id)">{{deviceMap[item.id].online?'在线':'离线'}} · 控制</button><span v-else>—</span></td>
-      </tr></tbody>
-    </table></div>
-    <p v-if="!rows.length">没有符合筛选条件的物品。</p>
-    <template v-if="role==='admin' && layoutEditing">
-      <label>批量导入 JSON / CSV<input type="file" accept=".json,.csv" :disabled="uploading" @change="chooseFile"></label>
-      <div v-if="preview" class="controls" role="status">
-        <span>{{uploadFile.name}} · 已校验 {{preview.count}} 件</span>
-        <button :disabled="uploading" @click="confirmImport">确认新增</button>
-        <button :disabled="uploading" @click="preview=null;uploadFile=null">取消</button>
-      </div>
-      <h3>家具模板</h3>
-      <div class="controls">
-        <select v-model="sourceId" aria-label="选择家具模板" @change="editor=null"><option v-for="(t,id) in home.catalog" :key="id" :value="id">{{t.name}}</option></select>
+    <div class="panel-actions inventory-actions">
+      <template v-if="role==='admin'">
+        <button type="button" aria-controls="inventory-import" :aria-expanded="activeTool==='import'" @click="activeTool=activeTool==='import'?'':'import'">批量导入</button>
+        <button type="button" aria-controls="inventory-templates" :aria-expanded="activeTool==='templates'" @click="activeTool=activeTool==='templates'?'':'templates'">家具模板</button>
+      </template>
+      <button @click="download('json')">导出 JSON</button>
+      <button @click="download('csv')">导出 CSV</button>
+    </div>
+    <div v-if="role==='admin' && activeTool==='import'" id="inventory-import" class="panel-inset inventory-tool">
+      <p v-if="layoutDirty" role="status">请先保存或放弃布局草稿，再导入物品。</p>
+      <label>选择 JSON 或 CSV 文件<input type="file" accept=".json,.csv" :disabled="importBlocked" @change="chooseFile"></label>
+      <template v-if="preview">
+        <p role="status">{{uploadFile.name}} · 已校验 {{preview.count}} 件</p>
+        <p v-if="previewStale" role="status">布局已更新，请重新选择文件预检。</p>
+        <div class="panel-actions">
+          <button class="primary-button" :disabled="importBlocked||previewStale" @click="confirmImport">确认新增</button>
+          <button :disabled="uploading" @click="clearImport">取消</button>
+        </div>
+      </template>
+    </div>
+    <div v-if="role==='admin' && activeTool==='templates'" id="inventory-templates" class="panel-inset inventory-tool">
+      <label>选择模板<select v-model="sourceId" aria-label="选择家具模板" @change="editor=null"><option v-for="(t,id) in home.catalog" :key="id" :value="id">{{t.name}}</option></select></label>
+      <div class="panel-actions">
         <button @click="prepare(false)">{{sourceId?'复制为新模板':'新增家具模板'}}</button><button :disabled="!sourceId" @click="prepare(true)">编辑模板</button>
       </div>
-      <form v-if="editor" class="controls" @submit.prevent="saveType">
+      <form v-if="editor" class="panel-fields template-form" @submit.prevent="saveType">
         <label>模板标识<input required :disabled="editing" v-model="templateId" pattern="[a-zA-Z][a-zA-Z0-9_\-]{0,40}"></label>
         <label>名称<input required v-model="editor.name"></label>
         <label>分类<select v-model="editor.category"><option>设备</option><option>家具</option></select></label>
-        <label>说明<input v-model="editor.detail"></label>
-        <AppIcon :name="editor.icon"/><label>示意图<select v-model="editor.icon"><option v-for="(_,id) in icons" :value="id">{{id}}</option></select></label>
+        <label><span class="template-icon"><AppIcon :name="editor.icon"/>示意图</span><select v-model="editor.icon"><option v-for="(_,id) in icons" :value="id">{{id}}</option></select></label>
         <label>图上宽度<input type="number" required min="10" max="180" v-model.number="editor.width"></label>
         <label>图上深度<input type="number" required min="10" max="180" v-model.number="editor.height"></label>
-        <label>能力配置 JSON<input v-model="capabilityText" required></label>
-        <button>保存模板</button><button type="button" @click="editor=null">取消</button>
-        <button v-if="editing && sourceId!==robotType" type="button" :disabled="home.layout.furniture.some(f=>f.type===sourceId)" @click="deleteType">删除未使用模板</button>
+        <label class="full-width">说明<input v-model="editor.detail"></label>
+        <label class="full-width">能力配置 JSON<input v-model="capabilityText" required></label>
+        <div class="panel-actions full-width">
+          <button class="primary-button">保存模板</button><button type="button" @click="editor=null">取消</button>
+          <button v-if="editing && sourceId!==robotType" type="button" :disabled="home.layout.furniture.some(f=>f.type===sourceId)" @click="deleteType">删除未使用模板</button>
+        </div>
       </form>
-    </template>
+    </div>
+    <ul v-if="rows.length" class="inventory-list" aria-label="物品">
+      <li v-for="item in rows" :key="item.id" class="inventory-item">
+        <div class="inventory-item-heading">
+          <div class="inventory-item-name">
+            <strong>{{item.name||home.catalog[item.type].name}}</strong>
+            <p>{{roomNames[item.roomId]}} · 坐标 {{item.x}}, {{item.y}}</p>
+          </div>
+          <button v-if="deviceMap[item.id]" :aria-label="'控制 '+deviceMap[item.id].name" @click="emit('open-device',item.id)">控制</button>
+        </div>
+        <div v-if="deviceMap[item.id]" class="device-status">
+          <span v-for="status in deviceStatus(deviceMap[item.id])" :key="status">{{status}}</span>
+        </div>
+      </li>
+    </ul>
+    <p v-else class="panel-empty">没有符合筛选条件的物品。</p>
   </section>
 </template>
 <style scoped>
-.inventory-table {overflow-x:auto;}
+.inventory-filters {margin-top:14px;}
+.inventory-search {position:relative;}
+.inventory-search svg {position:absolute;top:50%;left:10px;transform:translateY(-50%);color:var(--muted);pointer-events:none;}
+label.inventory-search input {padding-left:34px;}
+.inventory-actions {margin:12px 0;}
+.inventory-tool {display:grid;gap:12px;margin-bottom:12px;overflow-wrap:anywhere;}
+.template-form {padding-top:12px;border-top:1px solid var(--line);}
+.template-icon {display:flex;align-items:center;gap:5px;}
+.inventory-list {margin:0;padding:0;list-style:none;border-top:1px solid var(--line);}
+.inventory-item {display:grid;gap:6px;padding:11px 0;border-bottom:1px solid var(--line);}
+.inventory-item-heading {display:flex;justify-content:space-between;align-items:center;gap:12px;min-width:0;}
+.inventory-item-name {min-width:0;overflow-wrap:anywhere;}
+.inventory-item-name strong {font-size:14px;}
+.device-status {display:flex;flex-wrap:wrap;gap:4px 12px;color:var(--accent);font-size:12px;}
 </style>

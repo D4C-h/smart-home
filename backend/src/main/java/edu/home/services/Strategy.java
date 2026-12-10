@@ -10,7 +10,20 @@ class Strategy {
     Strategy(Records r,Control c){this.r=r;control=c;}
     ArrayNode preview(ObjectNode scene,ObjectNode env){
         var result=JsonNodeFactory.instance.arrayNode();
-        for(var a:scene.path("actions")){
+        var actions=((ArrayNode)scene.path("actions")).deepCopy();
+        if(scene.path("allLightsAndAirConditionersOff").asBoolean()){
+            var catalog=r.get("catalog");
+            for(var device:r.list("dev:")){
+                var capabilities=device.path("capabilities");
+                if(!Control.allowed(capabilities.get("power"),BooleanNode.FALSE))continue;
+                String type=device.path("type").asText(), icon=catalog.path(type).path("icon").asText();
+                if(type.equals("light")||type.equals("airConditioner")
+                    ||(icon.equals("light")&&capabilities.has("brightness"))
+                    ||(icon.equals("cooling")&&capabilities.has("targetTemp")))
+                    actions.addObject().put("deviceId",device.path("id").asText()).put("capability","power").put("value",false);
+            }
+        }
+        for(var a:actions){
             var step=((ObjectNode)a).deepCopy();result.add(step);step.put("status","PENDING");
             String device=a.path("deviceId").asText();
             var d=r.get("dev:"+device);

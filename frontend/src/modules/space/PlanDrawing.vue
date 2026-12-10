@@ -5,7 +5,7 @@ import { furnitureCatalog, metersLabel, robotType } from './floorPlan.js'
 import { wallPieces } from './doors.js'
 import { curtainAnchor, curtainType } from './curtains.js'
 
-import {home,selected} from '../../shared/home.js'
+import {home,selected,deviceStatus} from '../../shared/home.js'
 const devices=computed(()=>Object.fromEntries(home.value.devices.map(d=>[d.id,d])))
 const props = defineProps({
   walls: Array,
@@ -161,7 +161,7 @@ defineExpose({toCanvasPoint,captureCoordinates})
       @dblclick.stop="$emit('open-device',item.id)"
       @keydown.enter.prevent.stop="editable?$emit('select','furniture',item.id):item.type===robotType?$emit('select-robot',item.id):$emit('open-device',item.id)"
       @keydown.space.prevent.stop="editable?$emit('select','furniture',item.id):item.type===robotType?$emit('select-robot',item.id):$emit('open-device',item.id)">
-      <title>{{item.name||item.template.name}}{{item.window?' · '+roomsById.get(item.window.roomId)?.name+'窗户':''}} {{devices[item.id] ? JSON.stringify(devices[item.id].state):''}}</title>
+      <title>{{item.name||item.template.name}}{{item.window?' · '+roomsById.get(item.window.roomId)?.name+'窗户':''}}{{devices[item.id] ? ' · '+deviceStatus(devices[item.id]).join(' · '):''}}</title>
       <rect :style="devices[item.id]?{stroke:selected===item.id?'#005638':'#76a18a',fill:devices[item.id].online?(devices[item.id].state.power?'#ffe1a0':'#dfebe3'):'#d2c8c1'}:{}" :x="-item.template.width / 2" :y="-item.template.height / 2"
         :width="item.template.width" :height="item.template.height" rx="7" class="furniture-outline"
         :class="'furniture-' + item.type" />

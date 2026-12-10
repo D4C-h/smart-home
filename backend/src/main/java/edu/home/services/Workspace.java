@@ -26,7 +26,7 @@ public class Workspace {
         this.r=r;this.c=c;strategy=s;this.temperature=temperature;this.json=json;
     }
     @PostConstruct void init() throws Exception {
-        if(!r.get("mutex").isEmpty()){initializeFurnitureCatalog();initializeRobotFurniture();return;}
+        if(!r.get("mutex").isEmpty()){initializeFurnitureCatalog();initializeRobotFurniture();upgradeDefaultAwayScene();return;}
         try(var in=new ClassPathResource("demo.json").getInputStream()){
             var demo=json.readTree(in);
             r.put("catalog",(ObjectNode)demo.get("catalog"));var layout=(ObjectNode)demo.get("layout");
@@ -36,15 +36,29 @@ public class Workspace {
         r.put("env",r.object().put("season","夏").put("indoor",32).put("outdoor",33).put("humidity",75).put("lux",120).put("occupied",true).put("sampling",true).put("auto",false).put("time",now()));
         for(String id:List.of("home","away","sleep")){
             var scene=r.object().put("id",id).put("name",Map.of("home","回家","away","离家","sleep","睡眠").get(id)).put("enabled",true);
-            var actions=scene.putArray("actions");actions.addObject().put("deviceId","light-living").put("capability","power").put("value",id.equals("home"));
-            var ac=actions.addObject().put("deviceId","ac-living").put("capability","power").put("value",false);
-            if(!id.equals("away"))ac.put("adaptive",true);
+            var actions=scene.putArray("actions");
+            if(id.equals("away"))scene.put("allLightsAndAirConditionersOff",true);
+            else{
+                actions.addObject().put("deviceId","light-living").put("capability","power").put("value",id.equals("home"));
+                actions.addObject().put("deviceId","ac-living").put("capability","power").put("value",false).put("adaptive",true);
+            }
             if(id.equals("sleep"))actions.addObject().put("deviceId","curtain-bedroom").put("capability","opening").put("value",0).put("delay",5);
             if(!r.get("dev:light-living").isEmpty())r.put("scene:"+id,scene);
         }
         r.put("mutex",r.object().put("initialized",true));
         initializeFurnitureCatalog();
         initializeRobotFurniture();
+    }
+    private void upgradeDefaultAwayScene(){
+        var scene=r.get("scene:away");
+        if(scene.size()!=4||!scene.path("name").asText().equals("离家"))return;
+        var original=JsonNodeFactory.instance.arrayNode();
+        for(String id:List.of("light-living","ac-living"))
+            original.addObject().put("deviceId",id).put("capability","power").put("value",false);
+        if(!original.equals(scene.path("actions")))return;
+        scene.putArray("actions");
+        scene.put("allLightsAndAirConditionersOff",true);
+        r.put("scene:away",scene);
     }
     private void initializeFurnitureCatalog() throws java.io.IOException {
         var catalog=r.get("catalog");
@@ -175,7 +189,12 @@ public class Workspace {
         env.put("time",now());r.put("env",env);return env;
     }
     public ObjectNode scene(String id,ObjectNode scene){
-        lock();require(id.matches("[a-zA-Z0-9_-]{1,64}")&&!scene.path("name").asText().isBlank()&&scene.path("actions").isArray()&&!scene.path("actions").isEmpty(),"场景配置不完整");
+        lock();
+        var wholeHome=scene.path("allLightsAndAirConditionersOff");
+        require(wholeHome.isMissingNode()||wholeHome.isBoolean(),"全屋关闭设置无效");
+        require(id.matches("[a-zA-Z0-9_-]{1,64}")&&!scene.path("name").asText().isBlank()&&scene.path("actions").isArray()
+            &&(!scene.path("actions").isEmpty()||wholeHome.asBoolean()),"场景配置不完整");
+        if(id.equals("away")&&wholeHome.isMissingNode())scene.put("allLightsAndAirConditionersOff",false);
         if(scene.has("minIndoor"))Layout.number(scene,"minIndoor",-40,60);
         for(var a:scene.get("actions")){
             var d=r.get("dev:"+a.path("deviceId").asText());require(!d.isEmpty(),"场景引用未知设备");

@@ -62,9 +62,11 @@ const timeText=time=>new Date(time).toLocaleTimeString('zh-CN',{hour12:false})
 </template>
 
 <style scoped>
-.temperature-trend {margin:12px 0;padding:10px;border:1px solid var(--line);border-radius:8px;background:#f8faf6;}
+.temperature-trend {padding:12px;border:1px solid var(--line);border-radius:10px;background:#f8faf6;}
 .trend-heading {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;}
 .trend-heading h3 {margin:0;font-size:14px;}
+.trend-heading select {width:auto;min-height:32px;}
+.trend-heading+p {margin-top:7px;}
 .temperature-chart {display:block;width:100%;height:auto;}
 .temperature-chart text {font-size:10px;fill:#536258;}
 .trend-legend {display:flex;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:11px;}

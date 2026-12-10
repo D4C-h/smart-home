@@ -44,3 +44,8 @@ export async function persist(plan) {
 }
 export const labels = {power:'电源', brightness:'亮度', colorTemp:'色温', targetTemp:'目标温度', mode:'模式', fan:'风速', opening:'开合度'}
 export function display(value) { return typeof value === 'boolean' ? value ? '开' : '关' : value }
+const stateUnits = {brightness:'%', colorTemp:' K', targetTemp:' °C', opening:'%'}
+export function deviceStatus(device) {
+  return [device.online?'在线':'离线', ...Object.entries(device.state).map(([key,value]) =>
+    `${labels[key] || key} ${display(value)}${stateUnits[key] || ''}`)]
+}

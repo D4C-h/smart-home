@@ -60,11 +60,14 @@ def login(role):
     call(session, "/session", "POST", {"username":role, "password":PASSWORD})
     return session
 
-def upload(session, filename, content, dry_run, expected=200):
+def upload(session, filename, content, dry_run, expected=200, version=None):
     boundary = uuid.uuid4().hex
     payload = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"'
                f'\r\nContent-Type: application/octet-stream\r\n\r\n{content}\r\n--{boundary}--\r\n').encode()
-    request = Request(f"{base}/furniture/import?dryRun={str(dry_run).lower()}", data=payload,
+    query = f"dryRun={str(dry_run).lower()}"
+    if version is not None:
+        query += f"&version={version}"
+    request = Request(f"{base}/furniture/import?{query}", data=payload,
                       headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
     try:
         response = session.open(request, timeout=5)
@@ -111,6 +114,63 @@ def check_inventory(admin, member):
     call(admin, "/furniture/import-json", expected=404)
     upload(admin, "a.json", json.dumps([valid]), False)
     assert call(member, "/furniture/import-json")["name"] == item["name"]
+
+def check_curtain_import(admin, member):
+    seeded = call(member, "/furniture/export?roomId=bedroom")
+    assert next(item["windowId"] for item in seeded if item["id"] == "curtain-bedroom") == "sample-window-bedroom"
+    plan = call(admin, "/floorplan")
+    plan["windows"] = [dict(id="test-window-living", roomId="living", side="north", offset=160, width=70),
+                       dict(id="test-window-bedroom", roomId="bedroom", side="north", offset=110, width=70)]
+    call(admin, "/floorplan", "PUT", plan)
+    item = dict(id="import-curtain", type="curtain", roomId="living", x=160, y=4, windowId="test-window-living")
+    for window, room, message in [("missing-window", "living", "不存在"),
+                                  ("test-window-bedroom", "living", "同一房间"),
+                                  ("test-window-bedroom", "bedroom", "已绑定")]:
+        for dry_run in (True, False):
+            result = upload(admin, "curtain.json", json.dumps([dict(item, windowId=window, roomId=room)]), dry_run, 400)
+            assert result["message"].startswith("导入第 1 行失败：") and "BAD_REQUEST" not in result["message"]
+            assert message in result["message"]
+    duplicated = json.dumps([item, dict(item, id="another-curtain")])
+    assert "第 2 行" in upload(admin, "curtain.json", duplicated, False, 400)["message"]
+    call(admin, "/furniture/import-curtain", expected=404)
+
+    data = json.dumps([item])
+    preview = upload(admin, "curtain.json", data, True)
+    plan = call(admin, "/floorplan")
+    call(admin, "/floorplan", "PUT", plan)
+    upload(admin, "curtain.json", data, False, 409, version=preview["version"])
+    call(admin, "/furniture/import-curtain", expected=404)
+    upload(admin, "curtain.json", data, False)
+    with member.open(base + "/furniture/export?format=CSV&roomId=living") as response:
+        rows = list(csv.DictReader(io.StringIO(response.read().decode())))
+    row = next(row for row in rows if row["id"] == item["id"])
+    assert row["windowId"] == item["windowId"]
+    call(admin, "/furniture/import-curtain", "DELETE", expected=204)
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=row.keys())
+    writer.writeheader()
+    writer.writerow(row)
+    preview = upload(admin, "curtain.csv", buffer.getvalue(), True)
+    upload(admin, "curtain.csv", buffer.getvalue(), False, version=preview["version"])
+    assert call(member, "/furniture/import-curtain")["windowId"] == item["windowId"]
+    call(admin, "/furniture/import-curtain", "DELETE", expected=204)
+    plan = call(admin, "/floorplan")
+    del plan["windows"]
+    call(admin, "/floorplan", "PUT", plan)
+
+def check_away(admin, member):
+    call(admin, "/furniture", "POST", dict(id="away-fridge", type="refrigerator", roomId="kitchen", x=40, y=40))
+    for device in ("light-living", "light-study", "deskLight", "ac-living"):
+        call(member, f"/devices/{device}/commands", "POST", dict(requestId="power-on-"+device, capability="power", value=True))
+    request = dict(sceneId="away", requestId="whole-home-away")
+    preview = call(member, "/scenes/preview", "POST", request)
+    assert {step["deviceId"] for step in preview["steps"]} == {"light-living", "light-study", "deskLight", "ac-living"}
+    result = call(member, "/scenes", "POST", request)
+    assert result["status"] == "COMPLETED" and all(step["status"] == "SUCCEEDED" for step in result["steps"])
+    for step in result["steps"]:
+        assert not call(member, f'/devices/{step["deviceId"]}/state')["state"]["power"]
+    assert call(member, "/devices/away-fridge/state")["state"]["power"]
+    call(admin, "/furniture/away-fridge", "DELETE", expected=204)
 
 def check_robot_doors(admin, member):
     endpoint = dict(roomId="office", allRooms=True)
@@ -176,6 +236,7 @@ def check_robot_doors(admin, member):
 def checks():
     admin, member = login("admin"), login("member")
     check_inventory(admin, member)
+    check_curtain_import(admin, member)
     state = call(admin, "/workspace")
     plan = state["layout"]
     call(member, "/floorplan", "PUT", plan, 403)
@@ -194,12 +255,14 @@ def checks():
     rejected = call(admin, "/floorplan", "PUT", resized, 400)
     assert "分隔" in rejected["message"]
     assert call(admin, "/floorplan") == saved
+    check_away(admin, member)
     check_robot_doors(admin, member)
     cmd = {"requestId":"same-request","capability":"power","value":True}
     send = lambda payload: call(member, "/devices/deskLight/commands", "POST", payload)
+    prior_logs = len(call(member,"/devices/deskLight/state-logs"))
     first = send(cmd)
     assert first == send(cmd) and first["status"] == "SUCCEEDED"
-    assert len(call(member,"/devices/deskLight/state-logs")) == 1
+    assert len(call(member,"/devices/deskLight/state-logs")) == prior_logs + 1
     call(member, "/devices/deskLight/commands","POST",dict(cmd,value=False),409)
     for fault, status in [("超时","TIMEOUT"),("失败","FAILED")]:
         call(admin,"/devices/deskLight/simulator","PUT",dict(online=True,fault=fault))

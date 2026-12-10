@@ -1,4 +1,5 @@
 package edu.home.api;
+import edu.home.core.CurtainBindings;
 import edu.home.core.Layout;
 import edu.home.services.Workspace;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -20,12 +21,15 @@ class InventoryApi {
     final CsvSchema schema;
     InventoryApi(Api auth,ObjectMapper json,Workspace work){
         this.auth=auth;this.json=json;this.work=work;
-        var builder=CsvSchema.builder();for(String key:List.of("id","name","type","roomId","x","y","angle"))builder.addColumn(key);
+        var builder=CsvSchema.builder();for(String key:List.of("id","name","type","roomId","x","y","angle","windowId"))builder.addColumn(key);
         schema=builder.setUseHeader(true).build();
     }
     @GetMapping("/furniture") List<JsonNode> list(@RequestParam(defaultValue="") String roomId,@RequestParam(defaultValue="") String category,@RequestParam(defaultValue="") String keyword,HttpServletRequest q){
-        auth.user(q,false);var catalog=work.catalog();List<JsonNode> result=new ArrayList<>();
-        for(var item:work.layout().path("furniture")){
+        auth.user(q,false);return matchingItems(work.layout(),roomId,category,keyword);
+    }
+    private List<JsonNode> matchingItems(ObjectNode plan,String roomId,String category,String keyword){
+        var catalog=work.catalog();List<JsonNode> result=new ArrayList<>();
+        for(var item:plan.path("furniture")){
             var t=catalog.path(item.path("type").asText());
             if((roomId.isEmpty()||roomId.equals(item.path("roomId").asText()))&&(category.isEmpty()||category.equals(t.path("category").asText()))&&item.path("name").asText(t.path("name").asText()).contains(keyword))result.add(item);
         }
@@ -59,7 +63,12 @@ class InventoryApi {
         throw new ResponseStatusException(HttpStatus.NOT_FOUND,"物品不存在");
     }
     @GetMapping("/furniture/export") ResponseEntity<?> export(@RequestParam(defaultValue="JSON") String format,@RequestParam(defaultValue="") String roomId,@RequestParam(defaultValue="") String category,@RequestParam(defaultValue="") String keyword,HttpServletRequest q) throws Exception{
-        var rows=list(roomId,category,keyword,q);
+        auth.user(q,false);
+        var plan=work.layout();
+        var rows=matchingItems(plan,roomId,category,keyword);
+        var bindings=new CurtainBindings(plan);
+        for(var item:rows)if(item.path("type").asText().equals("curtain"))
+            ((ObjectNode)item).put("windowId",bindings.windowId(item));
         if(format.equalsIgnoreCase("JSON"))return ResponseEntity.ok(rows);
         require(format.equalsIgnoreCase("CSV"),"格式必须为 JSON 或 CSV");
         List<ObjectNode> records=new ArrayList<>();
@@ -70,8 +79,10 @@ class InventoryApi {
         }
         return ResponseEntity.ok().contentType(MediaType.parseMediaType("text/csv;charset=UTF-8")).body(csv.writer(schema).writeValueAsString(records));
     }
-    @PostMapping("/furniture/import") Object upload(@RequestParam MultipartFile file,@RequestParam(defaultValue="true") boolean dryRun,HttpServletRequest q){
+    @PostMapping("/furniture/import") Object upload(@RequestParam MultipartFile file,@RequestParam(defaultValue="true") boolean dryRun,@RequestParam(required=false) Integer version,HttpServletRequest q){
         auth.user(q,true);var p=work.layout();var catalog=work.catalog();int count=0;
+        if(version!=null && version!=p.path("version").asInt())
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"布局已更新，请重新选择文件预检");
         try{
             var rows=json.createArrayNode();
             String filename=Objects.toString(file.getOriginalFilename(),"").toLowerCase(Locale.ROOT);
@@ -82,6 +93,7 @@ class InventoryApi {
                         count=rows.size()+1;
                         ObjectNode row=(ObjectNode)reader.nextValue();
                         if(row.path("name").asText().isBlank())row.remove("name");
+                        if(row.path("windowId").asText().isBlank())row.remove("windowId");
                         for(String k:List.of("x","y","angle"))if(!row.path(k).asText().isBlank())row.put(k,Double.parseDouble(row.get(k).asText()));else row.remove(k);
                         rows.add(row);
                     }
@@ -93,12 +105,17 @@ class InventoryApi {
             Map<String,JsonNode> rooms=new HashMap<>();
             for(var room:p.path("rooms")){String id=room.path("id").asText();rooms.put(id,room);ids.add(id);}
             for(var item:p.path("furniture"))ids.add(item.path("id").asText());
+            var bindings=new CurtainBindings(p);
             for(var item:rows){
                 count++;
                 Layout.validateItem(item,catalog,rooms,ids);
+                bindings.addImportedItem((ObjectNode)item);
                 p.withArray("furniture").add(item);
             }
-        }catch(Exception e){throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"导入第 "+Math.max(1,count)+" 行失败："+e.getMessage());}
-        if(!dryRun)work.layout(p);return Map.of("count",count,"dryRun",dryRun);
+        }catch(Exception e){
+            String reason=e instanceof ResponseStatusException status?status.getReason():e.getMessage();
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"导入第 "+Math.max(1,count)+" 行失败："+reason);
+        }
+        if(!dryRun)work.layout(p);return Map.of("count",count,"dryRun",dryRun,"version",p.path("version").asInt());
     }
 }

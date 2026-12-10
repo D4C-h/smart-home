@@ -20,7 +20,7 @@ import { attachRoom, doorAt, doorOpening, entranceAt, entranceOpening, layoutWin
 import { curtainBinding, curtainType, nearestCurtainWindow, syncCurtains } from './curtains.js'
 
 const editing = defineModel('editing',{type:Boolean,default:false})
-const emit = defineEmits(['open-device'])
+const emit = defineEmits(['open-device','layout-dirty'])
 const copyLayout = plan => JSON.parse(JSON.stringify(plan))
 const windowsFor = plan => layoutWindows(plan,entranceOpening(plan.entrance,plan.rooms))
 function readLayout(plan) {
@@ -34,6 +34,7 @@ let lastEdit = copyLayout(savedLayout.value)
 const submitting = ref(false)
 const layoutSignature = ({version,...contents}) => JSON.stringify(contents)
 const unsaved = computed(() => layoutSignature(layout.value) !== layoutSignature(savedLayout.value))
+watch(unsaved, value => emit('layout-dirty', value), {immediate:true,flush:'sync'})
 const canEdit=computed(()=>role.value==='admin'&&editing.value&&!saving.value)
 const robotBusy=ref(false)
 const robotError=ref('')
@@ -883,6 +884,8 @@ function deleteOpening(event) {
       <div v-if="role==='admin'&&(editing||unsaved)" class="layout-save">
         <button v-if="editing" type="button" class="save-layout-button" :disabled="!unsaved || conflict || saving || !!move || !!rectangle || nativeDrag"
           @click="saveLayout">{{submitting?'正在保存…':'保存布局'}}</button>
+        <button v-if="unsaved && !conflict" type="button" class="exit-edit-button" :disabled="saving"
+          @click="loadSavedLayout">放弃草稿</button>
         <span v-if="editing || unsaved" role="status" :class="{pending:unsaved}">{{unsaved?'有未保存的布局修改':'布局已保存'}}</span>
       </div>
       <div v-if="conflict && role==='admin' && editing" class="plan-warning plan-error" role="alert">

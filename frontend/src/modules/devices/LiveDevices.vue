@@ -24,14 +24,54 @@ async function command(k){
 }
 async function simulate(mode){await act(async()=>{await api('/devices/'+selected.value+'/simulator','PUT',{online:mode!=='离线',fault:mode==='离线'?'正常':mode});await refresh()})}
 </script>
-<template><section id="devices" class="panel live"><h2>设备控制</h2><p v-if="!d">从家具库添加一台设备即可开始控制。</p><template v-else>
-<select v-model="selected" aria-label="选择设备"><option v-for="v in home.devices" :value="v.id">{{home.layout.rooms.find(r=>r.id===v.roomId)?.name}} · {{v.name}}</option></select>
-<p>{{d.online?'在线':'离线'}} · 最近确认 {{new Date(d.updatedAt).toLocaleTimeString()}}</p>
-<TemperatureTrend v-if="typeof d.state.targetTemp==='number'" :key="d.id" :device="d"/>
-<div v-for="(range,k) in d.capabilities" class="control"><label>{{labels[k]||k}} · {{display(d.state[k])}}
-<input v-if="typeof range[0]==='number'" type="number" step="any" :min="range[0]" :max="range[1]" v-model.number="values[k]">
-<select v-else v-model="values[k]"><option v-for="v in range" :value="v">{{display(v)}}</option></select></label>
-<button :disabled="pending" @click="command(k)">下发</button></div>
-<p role="status">{{result}}</p><details><summary>历史曲线与回执</summary><label>时间范围<select v-model.number="minutes"><option :value="10">近十分钟</option><option :value="60">近一小时</option><option :value="1440">近一天</option></select></label><select v-if="numeric.length" v-model="key"><option value="">首个数值属性</option><option v-for="k in numeric" :value="k">{{labels[k]||k}}</option></select>
-<svg v-if="history.length" viewBox="0 0 240 68" style="width:100%;height:80px"><polyline :points="points" fill="none" stroke="#267350" stroke-width="2"/><circle v-for="p in points.split(' ')" :cx="p.split(',')[0]" :cy="p.split(',')[1]" r="2" fill="#267350"/></svg><p>{{history.length}} 次确认记录</p></details>
-<label v-if="role==='admin'">设备模拟器<select :value="d.online?d.fault:'离线'" @change="simulate($event.target.value)"><option v-for="v in ['正常','离线','失败','超时']">{{v}}</option></select></label></template></section></template>
+<template>
+  <section id="devices" class="panel live device-panel">
+    <h2>设备控制</h2>
+    <p v-if="!d" class="panel-empty">从家具库添加一台设备即可开始控制。</p>
+    <template v-else>
+      <label>选择设备<select v-model="selected">
+        <option v-for="v in home.devices" :key="v.id" :value="v.id">{{home.layout.rooms.find(r=>r.id===v.roomId)?.name}} · {{v.name}}</option>
+      </select></label>
+      <div class="device-meta">
+        <span><i class="status-dot" :class="{offline:!d.online}" aria-hidden="true"></i>{{d.online?'在线':'离线'}}</span>
+        <p>最近确认 {{new Date(d.updatedAt).toLocaleTimeString()}}</p>
+      </div>
+      <div class="device-settings" aria-label="设备参数">
+        <div v-for="(range,k) in d.capabilities" :key="k" class="device-setting">
+          <label :for="'device-setting-'+k">{{labels[k]||k}}<strong>当前 {{display(d.state[k])}}</strong></label>
+          <input v-if="typeof range[0]==='number'" :id="'device-setting-'+k" type="number" step="any" :min="range[0]" :max="range[1]" v-model.number="values[k]">
+          <select v-else :id="'device-setting-'+k" v-model="values[k]"><option v-for="v in range" :key="v" :value="v">{{display(v)}}</option></select>
+          <button :disabled="pending" :aria-label="'下发 '+(labels[k]||k)" @click="command(k)">下发</button>
+        </div>
+      </div>
+      <p class="device-receipt" role="status">{{result}}</p>
+      <TemperatureTrend v-if="typeof d.state.targetTemp==='number'" :key="d.id" :device="d"/>
+      <details class="panel-inset device-history">
+        <summary>历史曲线与回执</summary>
+        <div class="panel-fields">
+          <label>时间范围<select v-model.number="minutes"><option :value="10">近十分钟</option><option :value="60">近一小时</option><option :value="1440">近一天</option></select></label>
+          <label v-if="numeric.length">记录属性<select v-model="key"><option value="">首个数值属性</option><option v-for="k in numeric" :key="k" :value="k">{{labels[k]||k}}</option></select></label>
+        </div>
+        <svg v-if="history.length" class="device-history-chart" viewBox="0 0 240 68" role="img" aria-label="设备确认值历史曲线"><polyline :points="points" fill="none" stroke="#267350" stroke-width="2"/><circle v-for="p in points.split(' ')" :key="p" :cx="p.split(',')[0]" :cy="p.split(',')[1]" r="2" fill="#267350"/></svg>
+        <p>{{history.length}} 次确认记录</p>
+      </details>
+      <label v-if="role==='admin'" class="simulator-field">设备模拟器<select :value="d.online?d.fault:'离线'" @change="simulate($event.target.value)"><option v-for="v in ['正常','离线','失败','超时']" :key="v">{{v}}</option></select></label>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.device-panel {display:grid;gap:14px;}
+.device-meta,.device-meta span {display:flex;align-items:center;gap:7px;}
+.device-meta {justify-content:space-between;flex-wrap:wrap;font-size:13px;}
+.device-settings {border-block:1px solid var(--line);}
+.device-setting {display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr) auto;align-items:center;gap:10px;padding:9px 0;}
+.device-setting+.device-setting {border-top:1px solid var(--line);}
+.device-setting label {gap:0;overflow-wrap:anywhere;}
+.device-setting strong {color:var(--accent);font-size:12px;font-weight:600;}
+.device-panel .device-receipt {padding:8px 11px;background:var(--tint);border-radius:8px;color:var(--accent);}
+.device-panel .device-receipt:empty {position:absolute;width:1px;height:1px;overflow:hidden;padding:0;}
+.device-history .panel-fields {margin:12px 0 9px;}
+.device-history-chart {display:block;width:100%;height:80px;margin-bottom:8px;}
+.simulator-field {padding-top:10px;border-top:1px solid var(--line);}
+</style>
