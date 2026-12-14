@@ -50,6 +50,9 @@ class Api {
     @GetMapping("/rooms") Object rooms(HttpServletRequest q){user(q,false);return w.layout().get("rooms");}
     @GetMapping("/furniture-types") Object types(HttpServletRequest q){user(q,false);return w.catalog();}
     @PostMapping("/robot") Object robot(@RequestBody ObjectNode in,HttpServletRequest q){user(q,false);return w.robot(in);}
+    @DeleteMapping("/robot/{id}/trail") Object clearTrail(@PathVariable String id,HttpServletRequest q){
+        user(q,false);return w.clearRobotTrail(id);
+    }
     @PostMapping("/robot/check") Object checkRobot(@RequestBody ObjectNode in,HttpServletRequest q){
         user(q,in.has("layout"));return w.checkRobot(in);
     }

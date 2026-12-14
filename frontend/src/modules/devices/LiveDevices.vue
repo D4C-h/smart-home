@@ -1,13 +1,18 @@
 <script setup>
 import {computed,ref,watch} from 'vue'
-import {home,role,selected,api,act,refresh,labels,display} from '../../shared/home.js'
+import {home,role,selected,api,act,refresh,labels,display,controls,robotBusy,robotCommand} from '../../shared/home.js'
+import { robotLabel, canResume } from '../space/robotMotion.js'
 import TemperatureTrend from './TemperatureTrend.vue'
-const d=computed(()=>home.value.devices.find(v=>v.id===selected.value)), logs=ref([]), result=ref(''), pending=ref(false),key=ref('')
+defineProps({layoutDirty:Boolean})
+const current=computed(()=>controls.value.find(v=>v.id===selected.value))
+const robot=computed(()=>current.value?.isRobot ? home.value.robots?.[selected.value] || {} : null)
+const cleaning=computed(()=>robot.value?.status==='清扫中')
+const d=computed(()=>robot.value ? null : current.value), logs=ref([]), result=ref(''), pending=ref(false),key=ref('')
 const values=ref({})
 watch([selected,()=>d.value?.statusVersion],async([id],previous)=>{
   values.value={...d.value?.state}
   if(id!==previous?.[0])result.value=''
-  if(!id){logs.value=[];return}
+  if(!d.value){logs.value=[];return}
   const rows=await act(()=>api('/devices/'+id+'/state-logs'))
   if(selected.value===id)logs.value=rows||[]
 },{immediate:true})
@@ -27,11 +32,35 @@ async function simulate(mode){await act(async()=>{await api('/devices/'+selected
 <template>
   <section id="devices" class="panel live device-panel">
     <h2>设备控制</h2>
-    <p v-if="!d" class="panel-empty">从家具库添加一台设备即可开始控制。</p>
+    <p v-if="!current" class="panel-empty">从家具库添加一台设备即可开始控制。</p>
     <template v-else>
       <label>选择设备<select v-model="selected">
-        <option v-for="v in home.devices" :key="v.id" :value="v.id">{{home.layout.rooms.find(r=>r.id===v.roomId)?.name}} · {{v.name}}</option>
+        <option v-for="v in controls" :key="v.id" :value="v.id">{{home.layout.rooms.find(r=>r.id===v.roomId)?.name}} · {{v.name}}</option>
       </select></label>
+      <template v-if="robot">
+        <div class="device-meta">
+          <span><i class="status-dot" aria-hidden="true"></i>{{robot.status || '待机'}}</span>
+          <span>电量 {{robot.battery ?? 100}}%</span>
+        </div>
+        <div class="device-settings">
+          <div class="device-setting">
+            <label>全屋清扫<strong v-if="robot.route?.length && !robot.routeStale && !['归位中','已归位'].includes(robot.status)">进度 {{Math.round(100*robot.index/Math.max(1,robot.route.length-1))}}%</strong></label>
+            <div class="robot-action panel-actions">
+              <button class="primary-button" :disabled="robotBusy || robot.status==='归位中' || (layoutDirty && !cleaning)"
+                @click="act(()=>robotCommand(selected,cleaning?'stop':'start'))">{{robotLabel(robot)}}</button>
+              <button v-if="cleaning || canResume(robot)" :disabled="robotBusy" @click="act(()=>robotCommand(selected,'dock'))">归位</button>
+            </div>
+          </div>
+          <div v-if="robot.status==='已完成' && !robot.routeStale && !robot.trailCleared" class="device-setting">
+            <span>清扫轨迹</span>
+            <button class="robot-action" :disabled="robotBusy" @click="act(()=>robotCommand(selected,'clear'))">清除轨迹</button>
+          </div>
+        </div>
+        <p v-if="layoutDirty && !cleaning" class="device-receipt">请先保存或放弃布局修改，再启动清扫。</p>
+        <p v-else-if="robot.reason" class="device-receipt">{{robot.reason}}</p>
+        <p v-else-if="robot.trailCleared && !robot.routeStale" class="device-receipt" role="status">轨迹已清除</p>
+      </template>
+      <template v-else>
       <div class="device-meta">
         <span><i class="status-dot" :class="{offline:!d.online}" aria-hidden="true"></i>{{d.online?'在线':'离线'}}</span>
         <p>最近确认 {{new Date(d.updatedAt).toLocaleTimeString()}}</p>
@@ -56,6 +85,7 @@ async function simulate(mode){await act(async()=>{await api('/devices/'+selected
         <p>{{history.length}} 次确认记录</p>
       </details>
       <label v-if="role==='admin'" class="simulator-field">设备模拟器<select :value="d.online?d.fault:'离线'" @change="simulate($event.target.value)"><option v-for="v in ['正常','离线','失败','超时']" :key="v">{{v}}</option></select></label>
+      </template>
     </template>
   </section>
 </template>
@@ -64,6 +94,7 @@ async function simulate(mode){await act(async()=>{await api('/devices/'+selected
 .device-panel {display:grid;gap:14px;}
 .device-meta,.device-meta span {display:flex;align-items:center;gap:7px;}
 .device-meta {justify-content:space-between;flex-wrap:wrap;font-size:13px;}
+.robot-action {grid-column:2 / -1;justify-self:end;}
 .device-settings {border-block:1px solid var(--line);}
 .device-setting {display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr) auto;align-items:center;gap:10px;padding:9px 0;}
 .device-setting+.device-setting {border-top:1px solid var(--line);}

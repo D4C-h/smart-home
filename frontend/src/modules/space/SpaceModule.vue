@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { home, role, persist, refresh, error, saving, selected, api } from '../../shared/home.js'
+import { home, role, persist, refresh, error, saving, selected, api, robotBusy, robotCommand } from '../../shared/home.js'
+import { robotLabel, canResume } from './robotMotion.js'
 import { defineAsyncComponent } from 'vue'
 const VolumeView = defineAsyncComponent(() => import('./VolumeView.vue'))
 const volume = ref(false)
@@ -36,11 +37,13 @@ const layoutSignature = ({version,...contents}) => JSON.stringify(contents)
 const unsaved = computed(() => layoutSignature(layout.value) !== layoutSignature(savedLayout.value))
 watch(unsaved, value => emit('layout-dirty', value), {immediate:true,flush:'sync'})
 const canEdit=computed(()=>role.value==='admin'&&editing.value&&!saving.value)
-const robotBusy=ref(false)
 const robotError=ref('')
 const selectedRobotId=ref('')
 const robotItems=computed(()=>layout.value.furniture.filter(item=>item.type===robotType))
 const activeRobot=computed(()=>robotItems.value.find(item=>item.id===selectedRobotId.value)||robotItems.value[0])
+watch(selected,id=>{
+  if(robotItems.value.some(item=>item.id===id))selectRobot(id)
+})
 const robotVisible=computed(()=>!!home.value?.layout.furniture.some(item=>item.type===robotType&&item.id===activeRobot.value?.id))
 const robotState=computed(()=>home.value?.robots?.[activeRobot.value?.id]||{})
 const cleaning=computed(()=>robotState.value.status==='清扫中')
@@ -294,15 +297,23 @@ function select(kind, id) {
   roomError.value = ''
 }
 
+function robotAlreadyPlaced(type) {
+  if(type!==robotType || !robotItems.value.length)return false
+  cancelEditing()
+  notice.value='每个户型只能放置一台扫地机器人，请拖动已有机器人调整起点'
+  return true
+}
+
 function togglePlacement(kind, type) {
   if (!canEdit.value) return
+  if (robotAlreadyPlaced(type)) return
   const isActive = placement.value?.kind === kind && placement.value.type === type
   cancelEditing()
   placement.value = isActive ? null : { kind, type }
 }
 
 function beginPaletteDrag(event, kind, type) {
-  if (!canEdit.value || !activeDrawing.value) {event.preventDefault();return}
+  if (!canEdit.value || !activeDrawing.value || robotAlreadyPlaced(type)) {event.preventDefault();return}
   cancelEditing()
   paletteCoordinates = activeDrawing.value.captureCoordinates()
   placement.value = { kind, type }
@@ -341,6 +352,7 @@ function furnitureAt(point,type,id) {
 }
 
 function placeAt(point) {
+  if (robotAlreadyPlaced(placement.value?.type)) return
   const result = placementAt(point)
   if (!result.valid) {
     notice.value = result.message || '请把家具放进有足够空间的房间'
@@ -373,6 +385,10 @@ function addRoom(candidate) {
 
 function openDevice(id) {
   if (home.value.devices.some(device=>device.id===id)) emit('open-device',id)
+}
+function openRobot(id) {
+  selectRobot(id)
+  if(!editing.value)emit('open-device',id)
 }
 function selectRobot(id) {
   selectedRobotId.value=id
@@ -647,16 +663,14 @@ function finishClick(event) {
   if (placement.value && !nativeDrag.value) placeAt(drawing.value.toCanvasPoint(event))
 }
 
-async function toggleRobot() {
-  if (!robotVisible.value || robotBusy.value || (unsaved.value&&!cleaning.value)) return
-  robotBusy.value=true
+async function toggleRobot(dock=false) {
+  if (!robotVisible.value || robotBusy.value || (unsaved.value&&!cleaning.value&&!dock)) return
   robotError.value=''
   try {
-    await api('/robot','POST',{allRooms:true,stop:cleaning.value,furnitureId:activeRobot.value.id})
-    await refresh().catch(()=>{})
+    await robotCommand(activeRobot.value.id,dock?'dock':cleaning.value?'stop':'start')
   } catch (e) {
     robotError.value=e.message
-  } finally {robotBusy.value=false}
+  }
 }
 
 function toggleEditing() {
@@ -853,8 +867,8 @@ function deleteOpening(event) {
               @click="togglePlacement('furniture', type)"
               @dragstart="beginPaletteDrag($event, 'furniture', type)" @dragend="endPaletteDrag">
               <span class="tile-icon"><AppIcon :name="template.icon" /></span>
-              <span><strong>{{ template.name }}</strong><small>{{template.detail}}</small></span>
-              <AppIcon v-if="canEdit" name="plus" class="tool-plus" />
+              <span><strong>{{ template.name }}</strong><small>{{type===robotType && robotItems.length?'已放置 · 每个户型限一台':template.detail}}</small></span>
+              <AppIcon v-if="canEdit && !(type===robotType && robotItems.length)" name="plus" class="tool-plus" />
             </component>
           </li>
         </ul>
@@ -879,7 +893,8 @@ function deleteOpening(event) {
         <button v-if="role==='admin'" type="button" :class="editing?'exit-edit-button':'save-layout-button'" :disabled="saving"
           @click="toggleEditing">{{editing?'退出编辑':'编辑布局'}}</button>
         <button @click="volume=!volume;cancelEditing()">{{volume?'二维户型':'三维漫游'}}</button>
-        <button v-if="robotVisible" :disabled="robotBusy || (unsaved && !cleaning)" @click="toggleRobot">{{cleaning?'停止清扫':'启动扫地机器人'}}</button>
+        <button v-if="robotVisible" :disabled="robotBusy || robotState.status==='归位中' || (unsaved && !cleaning)" @click="toggleRobot()">{{robotLabel(robotState,'启动扫地机器人')}}</button>
+        <button v-if="robotVisible && (cleaning || canResume(robotState))" :disabled="robotBusy" @click="toggleRobot(true)">归位</button>
       </div>
       <div v-if="role==='admin'&&(editing||unsaved)" class="layout-save">
         <button v-if="editing" type="button" class="save-layout-button" :disabled="!unsaved || conflict || saving || !!move || !!rectangle || nativeDrag"
@@ -888,6 +903,9 @@ function deleteOpening(event) {
           @click="loadSavedLayout">放弃草稿</button>
         <span v-if="editing || unsaved" role="status" :class="{pending:unsaved}">{{unsaved?'有未保存的布局修改':'布局已保存'}}</span>
       </div>
+      <p v-if="editing && robotItems.length>1" class="plan-warning" role="alert">
+        当前户型已有 {{robotItems.length}} 台扫地机器人。每个户型只能放置一台，请手动保留一台后再保存。
+      </p>
       <div v-if="conflict && role==='admin' && editing" class="plan-warning plan-error" role="alert">
         服务器的布局已更新，此处的草稿无法覆盖新版。
         <button type="button" :disabled="saving" @click="loadSavedLayout">{{unsaved?'放弃草稿并载入新版':'载入新版'}}</button>
@@ -915,7 +933,7 @@ function deleteOpening(event) {
         :placing="!!placement" :placing-curtain="placement?.type===curtainType" :selection="selection" :overlap-ids="volumeOverlapIds"
         @move="startMove" @pointer-move="previewPointer" @pointer-up="finishMove" @pointer-cancel="cancelMove"
         @place="placeAt" @drag-over="previewDrop" @drop="dropTemplate" @clear-preview="draft=null"
-        @open-device="openDevice" @select-robot="selectRobot"/>
+        @open-device="openDevice" @select-robot="openRobot"/>
       <div v-else class="plan-stage" :class="{ 'is-placing': placement || tool, 'is-moving': move, 'is-drawing-room': tool==='rectangle' }"
         @dragover="previewDrop" @drop="dropTemplate" @dragleave.self="draft = null"
         @pointerdown.capture="startRectangle"
@@ -926,7 +944,7 @@ function deleteOpening(event) {
             :openings="openings" :entrance="entrance" :windows="windows" :door-preview="doorPreview" :wall-preview="wallPreview"
             :editable="canEdit" :selection="selection" :draft="draft" :active-robot-id="activeRobot?.id"
             :overlap-ids="overlapIds" :preview-overlap="overlapIds.has(move?.original.id || previewFurnitureId)"
-            @select="select" @move="startMove" @open-device="openDevice" @select-robot="selectRobot"/>
+            @select="select" @move="startMove" @open-device="openDevice" @select-robot="openRobot"/>
         </div>
       </div>
       <p v-if="(draft?.valid===false && draft.message) || roomError" class="plan-warning plan-error" role="alert">

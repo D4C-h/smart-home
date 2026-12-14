@@ -1,10 +1,27 @@
-import { ref, shallowRef } from 'vue'
-import { furnitureCatalog } from '../modules/space/floorPlan.js'
+import { computed, ref, shallowRef } from 'vue'
+import { furnitureCatalog, robotType } from '../modules/space/floorPlan.js'
 export const home = shallowRef(null)
 export const role = ref('')
 export const error = ref('')
 export const selected = ref('')
 export const saving = ref(false)
+export const controls = computed(() => {
+  if (!home.value) return []
+  const { devices, layout, catalog } = home.value
+  const robots = layout.furniture.filter(item => item.type === robotType)
+    .map(item => ({...item, name:item.name || catalog[robotType].name, isRobot:true}))
+  return [...devices, ...robots]
+})
+export const robotBusy = ref(false)
+export async function robotCommand(id, action) {
+  if (robotBusy.value) return
+  robotBusy.value = true
+  try {
+    if (action === 'clear') await api('/robot/'+encodeURIComponent(id)+'/trail','DELETE')
+    else await api('/robot','POST',{allRooms:true,stop:action==='stop',dock:action==='dock',furnitureId:id})
+    await refresh()
+  } finally { robotBusy.value = false }
+}
 let generation = 0
 export async function api(path, method = 'GET', body) {
   const response = await fetch('/api' + path, {
@@ -24,7 +41,7 @@ export async function refresh() {
   if (current !== generation || !role.value) return
   Object.assign(furnitureCatalog, next.catalog)
   home.value = next
-  if (!next.devices.some(d => d.id === selected.value)) selected.value = next.devices[0]?.id || ''
+  if (!controls.value.some(d => d.id === selected.value)) selected.value = controls.value[0]?.id || ''
 }
 export async function act(work) {
   error.value = ''

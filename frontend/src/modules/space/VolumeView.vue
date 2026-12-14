@@ -3,7 +3,8 @@ import { ref, watch, computed, onMounted, onBeforeUnmount } from 'vue'
 import * as THREE from 'three'
 import { SVGRenderer } from 'three/addons/renderers/SVGRenderer.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { home, selected } from '../../shared/home.js'
+import { home, selected, controls as deviceOptions } from '../../shared/home.js'
+import { useRobotMotion } from './robotMotion.js'
 import { robotType } from './floorPlan.js'
 import {floorLevel,furnitureParts} from './furnitureModel.js'
 import { doorOpening, entranceOpening, layoutWindows, exteriorWalls, wallPieces } from './doors.js'
@@ -13,8 +14,18 @@ const props = defineProps({layout:{type:Object,required:true},editable:Boolean,p
 const emit = defineEmits(['open-device','select-robot','move','pointer-move','pointer-up','pointer-cancel','place','drag-over','drop','clear-preview'])
 const host = ref(null)
 const orbitOnly = ref(false)
-const selectedName = computed(() => home.value?.devices.find(d => d.id === selected.value)?.name)
+const selectedName = computed(() => deviceOptions.value.find(d => d.id === selected.value)?.name)
 let renderer, scene, camera, controls, model, observer
+const poses=useRobotMotion(props)
+const robotModels=new Map()
+watch(poses,positions=>{
+  if(!renderer || !robotModels.size)return
+  for(const [id,group] of robotModels){
+    const pos=positions[id]
+    if(pos)group.position.set(pos.x,floorLevel,pos.y)
+  }
+  renderer.render(scene,camera)
+})
 const targets = []
 const editTargets = []
 const windowTargets = []
@@ -28,6 +39,7 @@ function clearModel() {
     object.material?.dispose()
   })
   scene.remove(model)
+  robotModels.clear()
   targets.length = 0
   editTargets.length = 0
   windowTargets.length = 0
@@ -59,6 +71,7 @@ function addFurniture(room, item, template, device, window) {
   group.position.set(position.x,floorLevel,position.y)
   group.rotation.y = -THREE.MathUtils.degToRad(position.angle)
   model.add(group)
+  if(item.type===robotType && !props.editable)robotModels.set(item.id,group)
   const interactiveId=device?.id || (item.type===robotType?item.id:undefined)
   for(const part of furnitureParts(template,device,window?.span)){
     const geometry=part.kind==='box'?new THREE.BoxGeometry(...part.size)
@@ -81,7 +94,7 @@ function draw() {
   model = new THREE.Group()
   model.position.copy(origin)
   scene.add(model)
-  const {catalog,devices,robots} = home.value
+  const {catalog,devices} = home.value
   const {layout} = props
   const rooms = new Map(layout.rooms.map(room => [room.id,room]))
   const openings = (layout.doors || []).map(door => doorOpening(door,layout.rooms)).filter(Boolean)
@@ -125,9 +138,8 @@ function draw() {
     markEditable(threshold,door.entrance?'entrance':'door',door.entrance?'entrance':door.id)
   }
   for (const item of layout.furniture) {
-    const job=robots?.[item.id]
-    const position=!props.editable&&item.type===robotType&&job&&!job.routeStale ? job.route?.[job.index] : null
-    if(position)addFurniture({x:0,y:0},{...item,...position},catalog[item.type])
+    const position=poses.value[item.id]
+    if(position)addFurniture({x:0,y:0},{...item,x:position.x,y:position.y},catalog[item.type])
     else addFurniture(rooms.get(item.roomId),item,catalog[item.type],devices.find(d=>d.id===item.id),
       item.type===curtainType?windowsById.get(item.windowId):null)
   }
@@ -184,14 +196,14 @@ function place(event){
   if(point)emit('place',point)
 }
 
-function pick(event) {
+function pick(event, robotOnly=false) {
   if(props.editable||!renderer)return
   const ray=screenRay(event,renderer.domElement.getBoundingClientRect())
   const hit=ray.intersectObjects(targets)[0]
   if (hit){
     const id=hit.object.userData.id
     if(props.layout.furniture.some(item=>item.id===id&&item.type===robotType))emit('select-robot',id)
-    else emit('open-device',id)
+    else if(!robotOnly)emit('open-device',id)
   }
 }
 
@@ -260,7 +272,7 @@ watch(()=>props.editable,editable=>{
 })
 watch(()=>props.placing,placing=>{if(placing)orbitOnly.value=false})
 watch(() => JSON.stringify([props.layout,props.editable,props.selection,[...(props.overlapIds||[])].filter(id=>typeof id==='string'),home.value?.catalog,home.value?.devices.map(d=>[d.id,d.statusVersion,d.online]),
-  Object.entries(home.value?.robots||{}).map(([id,job])=>[id,job.index,job.routeStale,job.status])]),draw)
+  Object.entries(home.value?.robots||{}).map(([id,job])=>[id,job.routeStale,job.status])]),draw)
 onBeforeUnmount(() => { observer?.disconnect();clearModel();controls?.dispose();renderer?.dispose?.() })
 </script>
 
@@ -269,7 +281,7 @@ onBeforeUnmount(() => { observer?.disconnect();clearModel();controls?.dispose();
     @pointerdown.capture="startEdit" @pointermove="!orbitOnly&&$emit('pointer-move',$event)"
     @pointerup="$emit('pointer-up',$event)" @pointercancel="$emit('pointer-cancel',$event)"
     @lostpointercapture="$emit('pointer-cancel',$event)"
-    @dragover="!orbitOnly&&$emit('drag-over',$event)" @drop="!orbitOnly&&$emit('drop',$event)" @click="place" @dblclick="pick"></div>
+    @dragover="!orbitOnly&&$emit('drag-over',$event)" @drop="!orbitOnly&&$emit('drop',$event)" @click="editable?place($event):pick($event,true)" @dblclick="pick"></div>
   <div class="view-tools">
     <span v-if="orbitOnly" role="status">拖动任意位置旋转视角</span>
     <span v-else>当前设备 · {{selectedName || '无'}}</span>

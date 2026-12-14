@@ -10,8 +10,12 @@ public class Layout {
         require(v!=null&&v.isNumber()&&Double.isFinite(v.asDouble())&&v.asDouble()>=min&&v.asDouble()<=max,"数值越界："+field);
         return v.asDouble();
     }
+    public static void validateRobotCount(ObjectNode plan){
+        require(Robot.items(plan).size()<=1,"每个户型只能放置一台扫地机器人，请保留一台后再保存");
+    }
     public static void validate(ObjectNode plan,ObjectNode catalog){
         require(plan.path("rooms").isArray()&&plan.path("furniture").isArray(),"图纸缺少房间或家具清单");
+        validateRobotCount(plan);
         Map<String,JsonNode> rooms=new HashMap<>();Set<String> ids=new HashSet<>();
         for(var room:plan.path("rooms")){
             String id=id(room,ids);require(!room.path("name").asText().isBlank(),"房间名称不能为空");

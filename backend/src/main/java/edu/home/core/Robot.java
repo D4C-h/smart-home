@@ -22,6 +22,22 @@ public final class Robot {
         }
     }
 
+    // Retrace the visited path without loops. Keep the fractional last segment
+    // so that reversing direction never snaps the robot to a grid point.
+    public static void prepareReturn(ObjectNode job) {
+        var route=job.withArray("route");
+        int index=job.path("index").asInt();
+        double fraction=job.path("cursor").asDouble(index)-index;
+        Map<JsonNode,Integer> lastVisit=new HashMap<>();
+        for(int i=0;i<=index;i++)lastVisit.put(route.get(i),i);
+        var path=route.arrayNode();
+        for(int i=0;i<=index;i=lastVisit.get(route.get(i))+1)path.add(route.get(i));
+        int end=path.size()-1;
+        if(fraction>0 && index+1<route.size())path.add(route.get(index+1));
+        job.set("route",path);
+        job.put("index",end).put("cursor",end+fraction);
+    }
+
     public static List<JsonNode> items(JsonNode plan) {
         List<JsonNode> result=new ArrayList<>();
         for(var item:plan.path("furniture"))if(isRobot(item))result.add(item);

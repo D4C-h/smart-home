@@ -296,16 +296,37 @@ def checks():
     assert call(member,"/robot/check","POST",dict(allRooms=False))["ready"]
     started=call(member,"/robot","POST",dict(allRooms=False))
     assert started["route"][0]==dict(x=302.5,y=203.25)
+    time.sleep(0.65)
+    paused=call(member,"/robot","POST",dict(stop=True))
+    assert paused["status"]=="已暂停" and paused["cursor"]>0
+    time.sleep(1.1)
+    assert call(admin,"/workspace")["robot"]==paused
+    resumed=call(member,"/robot","POST",dict(allRooms=False))
+    assert resumed["status"]=="清扫中"
+    assert all(resumed[k]==paused[k] for k in ("cursor","route","battery","index"))
+    time.sleep(.2)
+    returning=call(member,"/robot","POST",dict(dock=True))
+    assert returning["status"]=="归位中" and returning["speed"]<0
+    for _ in range(25):
+        docked=call(admin,"/workspace")["robot"]
+        if docked["status"]=="已归位":break
+        time.sleep(.15)
+    assert docked["status"]=="已归位" and docked["cursor"]==0 and docked["route"][0]==started["route"][0]
+    assert call(member,"/robot","POST",dict(allRooms=False))["cursor"]==0
     other=dict(id="another-cleaner",type="cleaningRobot",roomId="office",x=55,y=42)
-    call(admin,"/furniture","POST",other)
-    call(member,"/robot","POST",dict(allRooms=False),400)
-    second=call(member,"/robot","POST",dict(furnitureId=other["id"],allRooms=False))
-    assert second["route"][0]==dict(x=635,y=82)
+    duplicate=dict(plan,furniture=plan["furniture"]+[other])
+    assert "只能放置一台" in call(admin,"/floorplan","PUT",duplicate,400)["message"]
+    call(admin,"/furniture","POST",other,400)
+    for dry in (True,False):
+        assert "只能放置一台" in upload(admin,"robot.json",json.dumps([other]),dry,400)["message"]
+    assert call(admin,"/floorplan")==plan
+    call(member,"/robot/test-cleaner/trail","DELETE",expected=400)
+    assert call(member,"/workspace")["robot"]["status"]=="清扫中"
     call(admin,"/furniture/test-cleaner","PUT",dict(x=255))
     robots=call(member,"/workspace")["robots"]
-    assert robots["test-cleaner"]["status"]=="已暂停" and robots[other["id"]]["status"]=="清扫中"
+    assert robots["test-cleaner"]["status"]=="已暂停"
     call(member,"/robot","POST",dict(furnitureId="test-cleaner",stop=True))
-    call(admin,"/furniture/another-cleaner","DELETE",expected=204)
+    call(member,"/robot/test-cleaner/trail","DELETE",expected=400)
     assert set(call(member,"/workspace")["robots"])=={"test-cleaner"}
     call(admin,"/furniture/test-cleaner","PUT",dict(x=262.5))
     call(admin,"/furniture","POST",dict(id="test-fridge",type="refrigerator",roomId="kitchen",x=55,y=55))

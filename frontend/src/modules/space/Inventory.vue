@@ -174,7 +174,7 @@ function deleteType() {
             <strong>{{item.name||home.catalog[item.type].name}}</strong>
             <p>{{roomNames[item.roomId]}} · 坐标 {{item.x}}, {{item.y}}</p>
           </div>
-          <button v-if="deviceMap[item.id]" :aria-label="'控制 '+deviceMap[item.id].name" @click="emit('open-device',item.id)">控制</button>
+          <button v-if="deviceMap[item.id] || item.type===robotType" :aria-label="'控制 '+(item.name||home.catalog[item.type].name)" @click="emit('open-device',item.id)">控制</button>
         </div>
         <div v-if="deviceMap[item.id]" class="device-status">
           <span v-for="status in deviceStatus(deviceMap[item.id])" :key="status">{{status}}</span>

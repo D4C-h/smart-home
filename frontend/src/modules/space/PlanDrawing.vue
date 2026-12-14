@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
+import { useRobotMotion } from './robotMotion.js'
 import { icons } from '../../shared/icons.js'
 import { furnitureCatalog, metersLabel, robotType } from './floorPlan.js'
 import { wallPieces } from './doors.js'
@@ -36,17 +37,18 @@ const measuredWall = computed(() => props.wallPreview?.x2!==undefined
   ? props.wallPreview : props.draft?.kind==='wall' ? props.draft.candidate
     : props.selection?.kind==='wall' ? props.walls[props.selection.id] : null)
 const roomsById = computed(() => new Map(props.rooms.map(room => [room.id, room])))
-const movingRobots=computed(()=>{
-  if(props.editable)return []
-  return props.furniture.filter(item=>item.type===robotType).flatMap(item=>{
-    const state=home.value?.robots?.[item.id]
-    if(!state?.route?.length||state.routeStale)return []
-    const trail=state.route.slice(0,state.index+1)
-    const pos=trail.at(-1), previous=trail.at(-2)||pos
-    const angle=Math.atan2(pos.y-previous.y,pos.x-previous.x)*180/Math.PI
-    return [{id:item.id,state,trail,pos,angle}]
-  })
-})
+const poses=useRobotMotion(props)
+const movingRobots=computed(()=>props.furniture.filter(item=>item.type===robotType && poses.value[item.id])
+  .map(({id})=>({id,state:home.value.robots[id],pos:poses.value[id]})))
+// Rebuild the historical polyline only when a waypoint changes.
+const trailCache=new WeakMap()
+function trailPoints(state,index){
+  const cached=trailCache.get(state)
+  if(cached?.index===index)return cached.points
+  const points=state.route.slice(0,index+1).map(p=>p.x+','+p.y).join(' ')
+  trailCache.set(state,{index,points})
+  return points
+}
 const windowsById = computed(() => {
   const windows = new Map(props.windows.map(window=>[window.id,window]))
   if (props.draft?.kind==='window'&&props.draft.valid)
@@ -170,8 +172,11 @@ defineExpose({toCanvasPoint,captureCoordinates})
     </g>
 
     <g v-for="robot in movingRobots" :key="robot.id" class="moving-robot" :data-robot-id="robot.id">
-      <polyline :points="robot.trail.map(p=>p.x+','+p.y).join(' ')" fill="none" :stroke="robot.id===activeRobotId?'#428e78':'#859ba8'" stroke-width="2" pointer-events="none"/>
-      <g :transform="'translate('+robot.pos.x+' '+robot.pos.y+') rotate('+robot.angle+')'" role="button" tabindex="0"
+      <g v-if="!robot.state.trailCleared" fill="none" :stroke="robot.id===activeRobotId?'#428e78':'#859ba8'" stroke-width="2" pointer-events="none">
+        <polyline :points="trailPoints(robot.state,robot.pos.index)"/>
+        <line :x1="robot.state.route[robot.pos.index].x" :y1="robot.state.route[robot.pos.index].y" :x2="robot.pos.x" :y2="robot.pos.y"/>
+      </g>
+      <g :transform="'translate('+robot.pos.x+' '+robot.pos.y+') rotate('+robot.pos.angle+')'" role="button" tabindex="0"
         aria-label="选中扫地机器人" :aria-pressed="robot.id===activeRobotId"
         @click="$emit('select-robot',robot.id)" @keydown.enter.prevent="$emit('select-robot',robot.id)" @keydown.space.prevent="$emit('select-robot',robot.id)">
         <title>扫地机器人 · {{robot.state.status}} · 电量 {{robot.state.battery}}%</title>

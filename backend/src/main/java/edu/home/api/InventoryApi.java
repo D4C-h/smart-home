@@ -1,6 +1,7 @@
 package edu.home.api;
 import edu.home.core.CurtainBindings;
 import edu.home.core.Layout;
+import edu.home.core.Robot;
 import edu.home.services.Workspace;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import static edu.home.core.Validation.require;
@@ -111,6 +112,7 @@ class InventoryApi {
                 Layout.validateItem(item,catalog,rooms,ids);
                 bindings.addImportedItem((ObjectNode)item);
                 p.withArray("furniture").add(item);
+                if(Robot.TYPE.equals(item.path("type").asText()))Layout.validateRobotCount(p);
             }
         }catch(Exception e){
             String reason=e instanceof ResponseStatusException status?status.getReason():e.getMessage();

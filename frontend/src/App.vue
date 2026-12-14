@@ -37,7 +37,8 @@ function login(){act(async()=>{role.value=(await api('/session','POST',{username
 function logout(){act(async()=>{await api('/session','DELETE');role.value='';home.value=null;editingLayout.value=false;layoutDirty.value=false})}
 function openDevice(id){
   selected.value=id
-  window.location.hash='/devices'
+  if (window.location.hash==='#/devices') syncPage(true)
+  else window.location.hash='/devices'
 }
 </script>
 <template>
@@ -66,7 +67,7 @@ function openDevice(id){
         <aside ref="toolPanel" class="panel workspace-tools" :aria-label="pages[page]">
           <div ref="toolBody" class="workspace-tools-body">
             <div v-show="page==='space'"><Inventory :layout-dirty="layoutDirty" @open-device="openDevice"/></div>
-            <div v-show="page==='devices'"><LiveDevices/></div>
+            <div v-show="page==='devices'"><LiveDevices :layout-dirty="layoutDirty"/></div>
             <div v-show="page==='scenes'"><LiveScenes/></div>
           </div>
         </aside>

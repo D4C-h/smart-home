@@ -131,7 +131,7 @@ public class Workspace {
         var placed=Robot.items(s.path("layout"));
         var single=placed.size()==1?robots.get(placed.get(0).path("id").asText()):null;
         s.set("robot",single!=null?single:r.object());
-        s.set("devices",json.valueToTree(r.list("dev:")));s.set("scenes",json.valueToTree(r.list("scene:")));return s;
+        s.put("serverTime",now());s.set("devices",json.valueToTree(r.list("dev:")));s.set("scenes",json.valueToTree(r.list("scene:")));return s;
     }
     @Transactional(readOnly=true)
     public List<TemperatureSample> temperatureHistory(String id,int minutes){return temperature.history(id,minutes);}
@@ -172,7 +172,7 @@ public class Workspace {
     private void invalidateRobotRoute(ObjectNode robot){
         if(!robot.has("route")||robot.path("routeStale").asBoolean())return;
         robot.put("routeStale",true);
-        if(robot.path("status").asText().equals("清扫中")){
+        if(isMoving(robot)){
             robot.put("status","已暂停").put("reason","户型、门或障碍物位置已改变，请按新布局重新规划清扫路线。");
         }
         r.put("robot:"+robot.path("furnitureId").asText(),robot);
@@ -219,27 +219,59 @@ public class Workspace {
         require(Set.of("FAILED","TIMEOUT").contains(step.path("status").asText()),"只有失败或超时动作可重试");
         step.put("status","PENDING").put("due",now());step.remove("reason");run.put("status","RUNNING");strategy.advance(run);return run;
     }
+    public ObjectNode clearRobotTrail(String id){
+        lock();
+        require(!id.isBlank()&&Robot.item(r.get("layout"),id)!=null,"扫地机器人不存在");
+        String key="robot:"+id;
+        var current=r.get(key);
+        require("已完成".equals(current.path("status").asText())&&!current.path("routeStale").asBoolean(),
+            "只能清除已完成的清扫轨迹");
+        current.put("trailCleared",true);
+        r.put(key,current);
+        return current;
+    }
     public ObjectNode robot(ObjectNode in){
         lock();var layout=r.get("layout");
         var point=Robot.item(layout,in.path("furnitureId").asText());
         require(point!=null,"请先放置并保存要操作的扫地机器人");
         String key="robot:"+point.path("id").asText();
         var current=r.get(key);
+        long time=now();
+        if(isMoving(current)){
+            updatePosition(current,time);
+            r.put(key,current);
+        }
+        String status=current.path("status").asText();
+        boolean paused=Set.of("已暂停","已停止").contains(status)&&!current.path("routeStale").asBoolean();
+        if(in.path("dock").asBoolean()){
+            if(status.equals("归位中")||status.equals("已归位"))return current;
+            require(paused||status.equals("清扫中"),"当前没有需要归位的清扫任务");
+            Robot.prepareReturn(current);
+            current.put("status","归位中").put("motionAt",time).put("speed",-4);
+            updatePosition(current,time);
+            r.put(key,current);
+            return current;
+        }
         if(in.path("stop").asBoolean()){
-            if(Set.of("清扫中","已暂停").contains(current.path("status").asText())){
-                current.put("status","已停止");
-                current.remove("reason");
+            if(status.equals("清扫中")){
+                current.put("status","已暂停").put("speed",0);
                 r.put(key,current);
             }
             return current;
         }
-        if(current.path("status").asText().equals("清扫中"))return current;
+        if(isMoving(current))return current;
+        if(paused){
+            current.put("status","清扫中").put("motionAt",time).put("speed",2);
+            r.put(key,current);
+            return current;
+        }
         boolean allRooms=in.path("allRooms").asBoolean();
         var route=Robot.route(layout,allRooms,r.get("catalog"),point);
         var check=robotCheck(layout,route,allRooms);
         require(check.path("ready").asBoolean(),check.path("message").asText());
         var robot=r.object().put("roomId",point.path("roomId").asText()).put("furnitureId",point.path("id").asText())
-            .put("allRooms",allRooms).put("status","清扫中").put("index",0).put("battery",100);
+            .put("allRooms",allRooms).put("status","清扫中").put("index",0).put("battery",100)
+            .put("cursor",0.0).put("motionAt",time).put("speed",2);
         robot.set("route",json.valueToTree(route.points()));
         robot.set("reachableRooms",check.get("reachableRooms"));
         robot.set("unreachableRooms",check.get("unreachableRooms"));
@@ -317,15 +349,27 @@ public class Workspace {
         strategy.advanceEnvironment();
         temperature.sample(now());
     }
+    private static boolean isMoving(ObjectNode robot){
+        return Set.of("清扫中","归位中").contains(robot.path("status").asText());
+    }
+    private void updatePosition(ObjectNode robot,long time){
+        boolean returning=robot.path("status").asText().equals("归位中");
+        int last=robot.path("route").size()-1;
+        double cursor=robot.path("cursor").asDouble(robot.path("index").asInt());
+        int speed=robot.path("speed").asInt(2);
+        // Ignore time spent offline between server restarts.
+        long elapsed=Math.max(0,Math.min(2500,time-robot.path("motionAt").asLong(time)));
+        cursor=Math.max(0,Math.min(last,cursor+elapsed*speed/1000.0));
+        robot.put("cursor",cursor).put("index",(int)cursor).put("motionAt",time).put("speed",speed);
+        if(!returning)robot.put("battery",100-(int)(30*cursor/Math.max(1,last)));
+        if(returning && cursor==0)robot.put("status","已归位").put("speed",0).put("trailCleared",true);
+        if(!returning && cursor==last)robot.put("status","已完成").put("speed",0);
+    }
     private void advanceRobot(ObjectNode robot){
-        if(robot.path("status").asText().equals("清扫中")&&robot.path("allRooms").asBoolean()
-            &&!robot.path("unreachableRooms").isEmpty()){
+        if(!isMoving(robot))return;
+        if(robot.path("allRooms").asBoolean()&&!robot.path("unreachableRooms").isEmpty()){
             robot.put("status","已暂停").put("routeStale",true).put("reason","全屋清扫还有房间无法到达，请修正布局后重新规划。");
-            r.put("robot:"+robot.path("furnitureId").asText(),robot);
-        }else if(robot.path("status").asText().equals("清扫中")){
-            int last=robot.path("route").size()-1,i=Math.min(last,robot.path("index").asInt()+2);
-            robot.put("index",i).put("battery",100-30*i/Math.max(1,last));
-            if(i==last)robot.put("status","已完成");r.put("robot:"+robot.path("furnitureId").asText(),robot);
-        }
+        }else updatePosition(robot,now());
+        r.put("robot:"+robot.path("furnitureId").asText(),robot);
     }
 }
