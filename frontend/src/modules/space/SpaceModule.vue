@@ -20,8 +20,9 @@ import {
 import { attachRoom, doorAt, doorOpening, entranceAt, entranceOpening, layoutWindows, nearestWallPoint, roomGroups, windowAt, windowOpening } from './doors.js'
 import { curtainBinding, curtainType, nearestCurtainWindow, syncCurtains } from './curtains.js'
 
+defineProps({viewedRoom:String})
 const editing = defineModel('editing',{type:Boolean,default:false})
-const emit = defineEmits(['open-device','layout-dirty'])
+const emit = defineEmits(['open-device','layout-dirty','open-room'])
 const copyLayout = plan => JSON.parse(JSON.stringify(plan))
 const windowsFor = plan => layoutWindows(plan,entranceOpening(plan.entrance,plan.rooms))
 function readLayout(plan) {
@@ -219,7 +220,7 @@ const instructions = computed(() => {
   if (editing.value && placement.value?.type === curtainType) return curtainPlacementMessage
   if (notice.value) return notice.value
   if (volume.value) return placement.value ? '在三维图上点击房间放置' : '左键拖动物件，右键拖动或拖拽空白处旋转'
-  if (!editing.value) return '双击设备可打开控制面板'
+  if (!editing.value) return '单击房间查看环境，双击设备打开控制面板'
   if (tool.value === 'rectangle') return layout.value.rooms.length ? '沿已有墙体拖出一个矩形房间' : '在空白处按下并拖动，绘制第一个房间'
   if (tool.value === 'door') return '在两个相邻房间的共用墙上点击放置门'
   if (tool.value === 'entrance') return '点击房间外墙设置入户门，每套户型可以设置一扇'
@@ -940,7 +941,7 @@ function deleteOpening(event) {
         @pointermove="previewPointer" @pointerup="finishMove" @pointercancel="cancelMove"
         @lostpointercapture="cancelMove" @pointerleave="!move && !rectangle && (draft = null);doorPreview=null;wallPreview=null" @click="finishClick">
         <div class="plan-frame" :style="{ transform: 'scale(' + zoom / 100 + ')' }">
-          <PlanDrawing ref="drawing" :walls="layout.walls||[]" :rooms="layout.rooms" :furniture="layout.furniture" :viewport="viewport"
+          <PlanDrawing ref="drawing" :viewed-room="viewedRoom" @open-room="emit('open-room',$event)" :walls="layout.walls||[]" :rooms="layout.rooms" :furniture="layout.furniture" :viewport="viewport"
             :openings="openings" :entrance="entrance" :windows="windows" :door-preview="doorPreview" :wall-preview="wallPreview"
             :editable="canEdit" :selection="selection" :draft="draft" :active-robot-id="activeRobot?.id"
             :overlap-ids="overlapIds" :preview-overlap="overlapIds.has(move?.original.id || previewFurnitureId)"

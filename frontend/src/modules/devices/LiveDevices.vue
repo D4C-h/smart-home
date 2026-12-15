@@ -37,6 +37,9 @@ async function simulate(mode){await act(async()=>{await api('/devices/'+selected
       <label>选择设备<select v-model="selected">
         <option v-for="v in controls" :key="v.id" :value="v.id">{{home.layout.rooms.find(r=>r.id===v.roomId)?.name}} · {{v.name}}</option>
       </select></label>
+      <p v-if="home.activeScene?.devices?.[selected]" class="device-receipt">
+        {{home.activeScene.name}} · {{home.activeScene.devices[selected]==='smart'?'智能调节':'场景接管，自动规则已暂停'}}
+      </p>
       <template v-if="robot">
         <div class="device-meta">
           <span><i class="status-dot" aria-hidden="true"></i>{{robot.status || '待机'}}</span>

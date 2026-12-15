@@ -40,6 +40,8 @@ class Control {
                     if(allowed(template.path("capabilities").get("power"),BooleanNode.TRUE))values.put("power",true);
                 }
             }
+            if(!item.path("roomId").equals(d.path("roomId"))||!type.equals(d.path("type").asText()))
+                d.remove(List.of("autoDry","automationNote"));
             d.put("type",type).put("name",item.path("name").asText(template.path("name").asText())).put("roomId",item.path("roomId").asText());
             d.set("capabilities",template.path("capabilities"));r.put("dev:"+id,d);
         }
@@ -70,6 +72,7 @@ class Control {
             ((ObjectNode)d.get("state")).set(cap,input.get("value"));
             d.put("statusVersion",d.path("statusVersion").asLong()+1).put("updatedAt",now());
             if(manual)d.put("manualUntil",now()+300000);
+            if(!user.equals("auto"))d.remove(List.of("autoDry","automationNote"));
             r.put("dev:"+device,d);
             var snapshot=d.deepCopy();snapshot.put("time",now());r.put("log:"+device+":"+now()+":"+request,snapshot);
             out.set("snapshot",d);

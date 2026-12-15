@@ -1,8 +1,11 @@
 <script setup>
 import {computed,ref,watch} from 'vue'
-import {api} from '../../shared/home.js'
+import {api,home} from '../../shared/home.js'
 
 const props=defineProps({device:{type:Object,required:true}})
+const reading=computed(()=>home.value.catalog[props.device.type]?.icon==='cooling'
+  ? home.value.env.rooms?.[props.device.roomId]?.indoor ?? props.device.temperature
+  : props.device.temperature)
 const minutes=ref(10)
 const samples=ref([])
 const failure=ref('')
@@ -43,7 +46,7 @@ const timeText=time=>new Date(time).toLocaleTimeString('zh-CN',{hour12:false})
         <option :value="10">近十分钟</option><option :value="60">近一小时</option><option :value="1440">近一天</option>
       </select>
     </div>
-    <p v-if="device.temperature!==undefined">实际温度 <strong>{{device.temperature}}°C</strong> · 设定 {{device.state.targetTemp}}°C</p>
+    <p v-if="reading!==undefined">实际温度 <strong>{{reading}}°C</strong> · 设定 {{device.state.targetTemp}}°C</p>
     <p v-if="failure" role="status">{{failure}}</p>
     <svg v-if="chart" class="temperature-chart" viewBox="0 0 328 140" role="img" aria-label="模拟实际温度和设定温度随时间变化">
       <g v-for="tick in chart.ticks" :key="tick">

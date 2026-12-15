@@ -22,26 +22,23 @@ class Temperature {
         return "refrigerator".equals(template.path("icon").asText());
     }
 
-    void sample(long time){
-        if(time<nextSample)return;
+    void sample(long time,boolean roomSampled){
+        if(!roomSampled&&time<nextSample)return;
         var catalog=records.get("catalog");
-        double ambient=records.get("env").path("indoor").asDouble(25);
+        var env=records.get("env");
         for(var device:records.list("dev:")){
             var state=device.path("state");
             if(!state.path("targetTemp").isNumber()||!device.path("online").asBoolean())continue;
             boolean fridge=refrigerator(catalog.path(device.path("type").asText()));
             double target=state.path("targetTemp").asDouble();
-            double measured=device.path("temperature").asDouble(ambient);
-            double equilibrium=ambient;
-            double response=.045;
-            if(state.path("power").asBoolean()){
-                String mode=state.path("mode").asText();
-                if(fridge||mode.equals("制冷")||mode.equals("除湿"))equilibrium=Math.min(ambient,target);
-                else if(mode.equals("制热"))equilibrium=Math.max(ambient,target);
-                else if(!mode.equals("送风"))equilibrium=target;
-                response=fridge?.11:.14;
+            double ambient=env.path("rooms").path(device.path("roomId").asText()).path("indoor").asDouble(25);
+            double updated=ambient;
+            if(fridge){
+                double measured=device.path("temperature").asDouble(ambient);
+                boolean on=state.path("power").asBoolean();
+                double equilibrium=on?Math.min(ambient,target):ambient;
+                updated=Math.round((measured+(equilibrium-measured)*(on?.11:.045))*100.0)/100.0;
             }
-            double updated=Math.round((measured+(equilibrium-measured)*response)*100.0)/100.0;
             String id=device.path("id").asText();
             samples.insert(id,time,updated,target);
             device.put("temperature",updated).put("temperatureSampledAt",time);

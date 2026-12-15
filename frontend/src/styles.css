@@ -79,10 +79,10 @@ h3 { font-size: 15px; }
   .topbar-inner, .workspace { padding-inline: 20px; }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 820px) {
   .topbar-inner { grid-template-columns: 1fr auto; padding-block: 11px; gap: 8px; }
-  .navigation { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; }
-  .navigation a { font-size: 12px; padding-inline: 6px; }
+  .navigation { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; min-width:0; gap:2px; overflow-x:auto; }
+  .navigation a { font-size: 12px; padding-inline: 3px; }
   .workspace { padding: 20px 12px; }
   .workspace-heading { flex-wrap: wrap; align-items: start; gap: 8px; }
 }

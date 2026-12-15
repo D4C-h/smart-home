@@ -3,12 +3,15 @@ import {ref,nextTick,onMounted,onBeforeUnmount} from 'vue'
 import SpaceModule from './modules/space/SpaceModule.vue'
 import Inventory from './modules/space/Inventory.vue'
 import LiveDevices from './modules/devices/LiveDevices.vue'
+import AutomationPanel from './modules/scenes/AutomationPanel.vue'
+import RoomEnvironment from './modules/scenes/RoomEnvironment.vue'
 import LiveScenes from './modules/scenes/LiveScenes.vue'
 import AppIcon from './shared/AppIcon.vue'
 import {home,role,error,selected,api,refresh,act} from './shared/home.js'
 const username=ref('admin'),password=ref(''),starting=ref(true)
-const pages={space:'户型与家具',devices:'设备控制',scenes:'场景策略'}
+const pages={space:'户型与家具',devices:'设备控制',scenes:'场景策略',environment:'房间环境',automation:'智能自动化'}
 const page=ref('space')
+const roomId=ref('')
 const editingLayout=ref(false)
 const layoutDirty=ref(false)
 const toolPanel=ref(null)
@@ -18,7 +21,7 @@ function syncPage(showPanel=false) {
   const path=window.location.hash.replace(/^#\/?/,'')
   const section=path.split('/')[0]
   page.value=Object.hasOwn(pages,section)?section:'space'
-  if(showPanel)nextTick(()=>{
+  if(showPanel && section!=='automation')nextTick(()=>{
     if(toolBody.value)toolBody.value.scrollTop=0
     if(window.matchMedia('(max-width: 1100px)').matches)toolPanel.value?.scrollIntoView({block:'start'})
   })
@@ -35,6 +38,11 @@ onMounted(async()=>{
 onBeforeUnmount(()=>{active=false;clearTimeout(timer);window.removeEventListener('hashchange',syncPage)})
 function login(){act(async()=>{role.value=(await api('/session','POST',{username:username.value,password:password.value})).role;password.value='';await refresh()})}
 function logout(){act(async()=>{await api('/session','DELETE');role.value='';home.value=null;editingLayout.value=false;layoutDirty.value=false})}
+function openRoom(id){
+  roomId.value=id
+  if(window.location.hash==='#/environment')syncPage(true)
+  else window.location.hash='/environment'
+}
 function openDevice(id){
   selected.value=id
   if (window.location.hash==='#/devices') syncPage(true)
@@ -59,16 +67,18 @@ function openDevice(id){
       <button>登录</button>
     </form>
     <template v-else-if="home">
-      <div class="workspace-heading">
+      <AutomationPanel v-show="page==='automation'" v-model="roomId"/>
+      <div v-show="page!=='automation'" class="workspace-heading">
         <div><h1>家居工作台</h1><p>{{home.layout.rooms.length}} 个房间 · {{home.layout.furniture.length}} 件物品</p></div>
       </div>
-      <div class="workspace-layout">
-        <SpaceModule v-model:editing="editingLayout" @layout-dirty="layoutDirty=$event" @open-device="openDevice"/>
+      <div v-show="page!=='automation'" class="workspace-layout">
+        <SpaceModule @open-room="openRoom" :viewed-room="page==='environment'?roomId:''" v-model:editing="editingLayout" @layout-dirty="layoutDirty=$event" @open-device="openDevice"/>
         <aside ref="toolPanel" class="panel workspace-tools" :aria-label="pages[page]">
           <div ref="toolBody" class="workspace-tools-body">
             <div v-show="page==='space'"><Inventory :layout-dirty="layoutDirty" @open-device="openDevice"/></div>
             <div v-show="page==='devices'"><LiveDevices :layout-dirty="layoutDirty"/></div>
-            <div v-show="page==='scenes'"><LiveScenes/></div>
+            <div v-show="page==='scenes'"><LiveScenes v-model="roomId"/></div>
+            <RoomEnvironment v-if="page==='environment'||page==='scenes'" v-model="roomId"/>
           </div>
         </aside>
       </div>

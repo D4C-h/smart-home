@@ -22,11 +22,15 @@ import static edu.home.services.Control.*;
 public class Workspace {
     private final Records r;final Control c;final Strategy strategy;final Temperature temperature;
     private final ObjectMapper json;
-    Workspace(Records r,Control c,Strategy s,Temperature temperature,ObjectMapper json){
+    private final RoomEnvironment rooms;
+    private final Automation automation;
+    Workspace(Records r,Control c,Strategy s,Temperature temperature,ObjectMapper json,RoomEnvironment rooms,Automation automation){
+        this.automation=automation;
+        this.rooms=rooms;
         this.r=r;this.c=c;strategy=s;this.temperature=temperature;this.json=json;
     }
     @PostConstruct void init() throws Exception {
-        if(!r.get("mutex").isEmpty()){initializeFurnitureCatalog();initializeRobotFurniture();upgradeDefaultAwayScene();return;}
+        if(!r.get("mutex").isEmpty()){initializeFurnitureCatalog();initializeRobotFurniture();upgradeDefaultAwayScene();rooms.sync(r.get("layout"));return;}
         try(var in=new ClassPathResource("demo.json").getInputStream()){
             var demo=json.readTree(in);
             r.put("catalog",(ObjectNode)demo.get("catalog"));var layout=(ObjectNode)demo.get("layout");
@@ -48,6 +52,7 @@ public class Workspace {
         r.put("mutex",r.object().put("initialized",true));
         initializeFurnitureCatalog();
         initializeRobotFurniture();
+        rooms.sync(r.get("layout"));
     }
     private void upgradeDefaultAwayScene(){
         var scene=r.get("scene:away");
@@ -126,6 +131,7 @@ public class Workspace {
     public ObjectNode sceneRun(String id){return r.get("run:"+id);}
     public ObjectNode state(){
         var s=r.object();for(String key:List.of("layout","catalog","env"))s.set(key,r.get(key));
+        s.set("activeScene",r.get("activeScene"));
         var robots=s.putObject("robots");
         for(var robot:r.list("robot:"))robots.set(robot.path("furnitureId").asText(),robot);
         var placed=Robot.items(s.path("layout"));
@@ -148,13 +154,14 @@ public class Workspace {
             var item=furniture.get(action.path("deviceId").asText());
             require(item!=null,"请先移除场景「"+scene.path("name").asText()+"」中的设备引用");
             String type=item.path("type").asText();
-            require(action.path("adaptive").asBoolean()?type.equals("airConditioner"):
+            require(action.path("smart").asBoolean()?Automation.supports(catalog.path(type)):
+                action.path("adaptive").asBoolean()?type.equals("airConditioner"):
                 allowed(catalog.path(type).path("capabilities").get(action.path("capability").asText()),action.get("value")),
                 "物品的新类型不支持场景「"+scene.path("name").asText()+"」的动作");
         }
         boolean geometryChanged=!RobotGeometry.matches(old,plan,catalog);
         reconcileRobots(old,plan,geometryChanged);
-        plan.put("version",v+1);r.put("layout",plan);c.sync(plan);return plan;
+        plan.put("version",v+1);r.put("layout",plan);c.sync(plan);rooms.sync(plan);return plan;
     }
     private void reconcileRobots(ObjectNode before,ObjectNode after,boolean geometryChanged){
         Map<String,JsonNode> positions=new HashMap<>();
@@ -184,9 +191,11 @@ public class Workspace {
         d.set("fault",input.get("fault"));d.set("online",input.get("online"));r.put("dev:"+id,d);return d;
     }
     public ObjectNode environment(ObjectNode env){
-        lock();Layout.number(env,"indoor",-40,60);Layout.number(env,"outdoor",-60,70);Layout.number(env,"humidity",0,100);Layout.number(env,"lux",0,200000);
-        require(Set.of("春","夏","秋","冬").contains(env.path("season").asText()),"季节无效");
-        env.put("time",now());r.put("env",env);return env;
+        lock();return rooms.configure(env);
+    }
+    @Transactional(readOnly=true)
+    public List<edu.home.models.RoomSample> roomHistory(String id,int minutes){
+        return rooms.history(id,minutes);
     }
     public ObjectNode scene(String id,ObjectNode scene){
         lock();
@@ -196,10 +205,21 @@ public class Workspace {
             &&(!scene.path("actions").isEmpty()||wholeHome.asBoolean()),"场景配置不完整");
         if(id.equals("away")&&wholeHome.isMissingNode())scene.put("allLightsAndAirConditionersOff",false);
         if(scene.has("minIndoor"))Layout.number(scene,"minIndoor",-40,60);
+        Set<String> seen=new HashSet<>(),smart=new HashSet<>();
+        var catalog=r.get("catalog");
         for(var a:scene.get("actions")){
             var d=r.get("dev:"+a.path("deviceId").asText());require(!d.isEmpty(),"场景引用未知设备");
-            if(a.path("adaptive").asBoolean())require(d.path("type").asText().equals("airConditioner"),"调温需要空调");
+            String device=d.path("id").asText();
+            require(!a.has("smart")||a.get("smart").isBoolean(),"智能调节选项无效");
+            require(!smart.contains(device),"同一设备不能同时使用智能调节和其他动作");
+            if(a.path("smart").asBoolean()){
+                require(!seen.contains(device)&&!a.path("adaptive").asBoolean()&&!wholeHome.asBoolean(),
+                    "同一设备不能同时使用智能调节和其他动作或全屋关闭");
+                require(Automation.supports(catalog.path(d.path("type").asText())),"该设备不支持智能调节");
+                smart.add(device);
+            }else if(a.path("adaptive").asBoolean())require(d.path("type").asText().equals("airConditioner"),"调温需要空调");
             else require(allowed(d.path("capabilities").get(a.path("capability").asText()),a.get("value")),"动作参数无效");
+            seen.add(device);
             if(a.has("delay"))Layout.number(a,"delay",0,300);
         }
         scene.put("id",id);r.put("scene:"+id,scene);return scene;
@@ -211,10 +231,17 @@ public class Workspace {
         String id=user+"-"+request;var existing=r.get("run:"+id);
         if(!preview&&!existing.isEmpty()){require(existing.path("sceneId").asText().equals(sceneId),"请求编号冲突");return existing;}
         var run=r.object().put("id",id).put("sceneId",sceneId).put("status","RUNNING");run.set("steps",strategy.preview(scene,r.get("env")));
-        if(!preview)strategy.advance(run);return run;
+        if(!preview)strategy.start(run.put("startedAt",now()),scene);
+        return run;
+    }
+    public void releaseScene(String runId){
+        lock();
+        require(r.get("activeScene").path("runId").asText().equals(runId),"场景已切换，请刷新");
+        strategy.release();
     }
     public ObjectNode retry(String id,int index){
         lock();var run=r.get("run:"+id);var steps=run.path("steps");
+        require(r.get("activeScene").path("runId").asText().equals(id),"场景已退出，请重新执行");
         require(index>=0&&index<steps.size(),"动作不存在");var step=(ObjectNode)steps.get(index);
         require(Set.of("FAILED","TIMEOUT").contains(step.path("status").asText()),"只有失败或超时动作可重试");
         step.put("status","PENDING").put("due",now());step.remove("reason");run.put("status","RUNNING");strategy.advance(run);return run;
@@ -346,8 +373,10 @@ public class Workspace {
     @Scheduled(fixedDelay=1000) public void tick(){
         lock();for(var run:r.list("run:"))if(run.path("status").asText().equals("RUNNING"))strategy.advance(run);
         for(var robot:r.list("robot:"))advanceRobot(robot);
-        strategy.advanceEnvironment();
-        temperature.sample(now());
+        long time=now();
+        boolean sampled=rooms.tick(time);
+        if(sampled)automation.advance(time);
+        temperature.sample(time,sampled);
     }
     private static boolean isMoving(ObjectNode robot){
         return Set.of("清扫中","归位中").contains(robot.path("status").asText());

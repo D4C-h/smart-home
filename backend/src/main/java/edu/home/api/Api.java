@@ -39,12 +39,18 @@ class Api {
     @PostMapping("/devices/{id}/commands") Object command(@PathVariable String id,@RequestBody ObjectNode in,HttpServletRequest q){return w.command(user(q,false),id,in);}
     @GetMapping("/commands/{id}") Object lookup(@PathVariable String id,HttpServletRequest q){return w.commandResult(user(q,false),id);}
     @PutMapping("/devices/{id}/simulator") Object simulate(@PathVariable String id,@RequestBody ObjectNode in,HttpServletRequest q){user(q,true);return w.simulate(id,in);}
+    @GetMapping("/env/rooms/{id}/history") Object roomHistory(@PathVariable String id,
+        @RequestParam(defaultValue="10") int minutes,HttpServletRequest q){
+        user(q,false);return w.roomHistory(id,minutes);
+    }
     @GetMapping("/env/latest") Object env(HttpServletRequest q){user(q,false);return w.environment();}
     @PutMapping("/env/latest") Object env(@RequestBody ObjectNode in,HttpServletRequest q){user(q,true);return w.environment(in);}
     @GetMapping("/scenes") Object scenes(HttpServletRequest q){user(q,false);return w.scenes();}
     @PutMapping("/scenes/{id}") Object scene(@PathVariable String id,@RequestBody ObjectNode in,HttpServletRequest q){user(q,true);return w.scene(id,in);}
     @PostMapping("/scenes") Object run(@RequestBody ObjectNode in,HttpServletRequest q){return w.run(user(q,false),in,false);}
     @PostMapping("/scenes/preview") Object preview(@RequestBody ObjectNode in,HttpServletRequest q){return w.run(user(q,false),in,true);}
+    @DeleteMapping("/scene-runs/{id}/active") @ResponseStatus(HttpStatus.NO_CONTENT)
+    void releaseScene(@PathVariable String id,HttpServletRequest q){user(q,false);w.releaseScene(id);}
     @GetMapping("/scene-runs/{id}") Object run(@PathVariable String id,HttpServletRequest q){user(q,false);return w.sceneRun(id);}
     @PostMapping("/scene-runs/{id}/retry/{index}") Object retry(@PathVariable String id,@PathVariable int index,HttpServletRequest q){user(q,false);return w.retry(id,index);}
     @GetMapping("/rooms") Object rooms(HttpServletRequest q){user(q,false);return w.layout().get("rooms");}

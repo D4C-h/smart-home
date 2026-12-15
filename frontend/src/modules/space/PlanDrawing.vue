@@ -12,6 +12,7 @@ const props = defineProps({
   walls: Array,
   editable: Boolean,
   activeRobotId: String,
+  viewedRoom: String,
   overlapIds: Set,
   previewOverlap: Boolean,
   viewport: {type:Object,required:true},
@@ -25,7 +26,7 @@ const props = defineProps({
   selection: { type: Object, default: null },
   draft: { type: Object, default: null },
 })
-defineEmits(['select', 'move', 'open-device','select-robot'])
+defineEmits(['open-room','select', 'move', 'open-device','select-robot'])
 
 const drawing = ref(null)
 const openingMarks = computed(() => props.entrance ? [...props.openings,{...props.entrance,id:'entrance'}] : props.openings)
@@ -101,17 +102,20 @@ defineExpose({toCanvasPoint,captureCoordinates})
       </pattern>
     </defs>
 
-    <g v-for="room in rooms" :key="room.id" class="plan-room" :role="editable?'button':undefined" :tabindex="editable?0:undefined"
-      :class="{ selected: selection?.kind === 'room' && selection.id === room.id }"
+    <g v-for="room in rooms" :key="room.id" class="plan-room" role="button" tabindex="0"
+      :class="{ selected: editable ? selection?.kind === 'room' && selection.id === room.id : viewedRoom===room.id }"
+      @click="!editable && $emit('open-room',room.id)"
       :aria-label="'房间 ' + room.name" :aria-pressed="editable?(selection?.kind === 'room' && selection.id === room.id):undefined"
       :data-room-id="room.id" :transform="'translate(' + room.x + ' ' + room.y + ')'"
       @pointerdown.stop="$emit('move', 'room', room.id, $event)"
-      @keydown.enter.prevent.stop="$emit('select', 'room', room.id)"
-      @keydown.space.prevent.stop="$emit('select', 'room', room.id)">
+      @keydown.enter.prevent.stop="editable?$emit('select','room',room.id):$emit('open-room',room.id)"
+      @keydown.space.prevent.stop="editable?$emit('select','room',room.id):$emit('open-room',room.id)">
       <rect class="room-wall" :class="'room-' + room.tone" :width="room.width" :height="room.height" />
       <rect class="room-texture" :width="room.width" :height="room.height" fill="url(#plan-wood)" />
-      <svg class="room-label" x="5" :y="room.height - 30" :width="room.width - 10" height="28">
-        <text x="50%" y="19" text-anchor="middle">{{ room.name }}</text>
+      <svg class="room-label" x="4" :y="Math.max(1,room.height - 38)" :width="Math.max(1,room.width - 8)" height="35">
+        <text x="50%" :y="!editable && home.env.rooms?.[room.id]?13:23" text-anchor="middle">{{ room.name }}</text>
+        <text v-if="!editable && home.env.rooms?.[room.id]" class="room-climate" x="50%" y="29" text-anchor="middle"
+          :font-size="Math.min(13,Math.max(6,(room.width-8)/7))">{{home.env.rooms[room.id].indoor.toFixed(1)}}° · {{Math.round(home.env.rooms[room.id].humidity)}}%</text>
       </svg>
     </g>
 
@@ -260,6 +264,8 @@ defineExpose({toCanvasPoint,captureCoordinates})
 .wall-guide {stroke:#227254;fill:#d0ebd4;stroke-width:2.5;pointer-events:none;}
 .wall-guide line {stroke-dasharray:5 3;}
 .wall-guide.invalid {stroke:#aa503b;fill:#f8d9cf;}
+.plan-room {cursor:pointer;}
+.room-climate {fill:#205640;font-weight:600;paint-order:stroke;stroke:#ffffffa8;stroke-width:2px;}
 .room-label { fill: #484f44; font-size: 15px; font-weight: 650; }
 .editable .plan-room:hover .room-wall, .plan-room.selected .room-wall, .plan-room:focus-visible .room-wall { stroke: #23714d; stroke-width: 4; }
 .furniture-outline { fill: #f8f4eb; stroke: #908b79; stroke-width: 1.5; }

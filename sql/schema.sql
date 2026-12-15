@@ -6,3 +6,13 @@ CREATE TABLE IF NOT EXISTS temperature_sample (
     target_temp DOUBLE NOT NULL,
     PRIMARY KEY (device_id, sampled_at)
 );
+CREATE TABLE IF NOT EXISTS room_sample (
+    room_id VARCHAR(64) NOT NULL,
+    sampled_at BIGINT NOT NULL,
+    indoor DOUBLE NOT NULL,
+    humidity DOUBLE NOT NULL,
+    lux INT NOT NULL,
+    occupied BOOLEAN NOT NULL,
+    PRIMARY KEY (room_id, sampled_at),
+    INDEX room_sample_time (sampled_at)
+);
