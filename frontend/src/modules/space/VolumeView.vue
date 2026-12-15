@@ -1,6 +1,10 @@
 <script setup>
 import { ref, watch, computed, onMounted, onBeforeUnmount } from 'vue'
 import * as THREE from 'three'
+import { interiorAssets } from './interiorAssets.js'
+import { furnish } from './interiorFurniture.js'
+import { buildInterior, wallScale } from './interiorRoom.js'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { SVGRenderer } from 'three/addons/renderers/SVGRenderer.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { home, selected, controls as deviceOptions } from '../../shared/home.js'
@@ -13,6 +17,18 @@ import { curtainAnchor, curtainType } from './curtains.js'
 const props = defineProps({layout:{type:Object,required:true},editable:Boolean,placing:Boolean,placingCurtain:Boolean,selection:Object,overlapIds:Set})
 const emit = defineEmits(['open-device','select-robot','move','pointer-move','pointer-up','pointer-cancel','place','drag-over','drop','clear-preview'])
 const host = ref(null)
+const webgl=ref(false)
+const focus=ref(''),night=ref(false),full=ref(false),decor=ref(true),expanded=ref(false)
+let assets,cutaway,sky,sun
+function render(){
+  if(!renderer||!camera||!host.value?.clientWidth)return
+  cutaway?.(camera,controls.target)
+  for(const {group,side} of curtains){
+    group.scale.y=wallScale(side,camera,controls.target,props.editable,full.value,focus.value)
+  }
+  renderer.render(scene,camera)
+}
+function collapse(event){if(event.key==='Escape')expanded.value=false}
 const orbitOnly = ref(false)
 const selectedName = computed(() => deviceOptions.value.find(d => d.id === selected.value)?.name)
 let renderer, scene, camera, controls, model, observer
@@ -22,20 +38,25 @@ watch(poses,positions=>{
   if(!renderer || !robotModels.size)return
   for(const [id,group] of robotModels){
     const pos=positions[id]
-    if(pos)group.position.set(pos.x,floorLevel,pos.y)
+    if(pos){
+      group.position.set(pos.x,floorLevel,pos.y)
+      group.rotation.y=-THREE.MathUtils.degToRad(pos.angle)
+      const brush=group.userData.brush
+      if(brush)brush.rotation.y=performance.now()*.012
+    }
   }
-  renderer.render(scene,camera)
+  render()
 })
 const targets = []
 const editTargets = []
 const windowTargets = []
 const origin = new THREE.Vector3(-380,0,-212.5)
-const floorColors = {sand:0xe7d6ba, sage:0xcdd9c5, lilac:0xd9d1de, new:0xcddcd3}
+const floorColors = {sand:0xeacfb0, sage:0xc7dcd5, lilac:0xd3d9e8, new:0xe2ddd5}
 
 function clearModel() {
   if (!model) return
   model.traverse(object => {
-    object.geometry?.dispose()
+    if(!object.userData.sharedGeometry)object.geometry?.dispose()
     object.material?.dispose()
   })
   scene.remove(model)
@@ -56,6 +77,8 @@ function markEditable(mesh,kind,id){
 
 function shape(parent, geometry, color, x, y, z, deviceId) {
   const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({color}))
+  mesh.receiveShadow=true
+  mesh.castShadow=y>2
   mesh.position.set(x, y, z)
   parent.add(mesh)
   if (deviceId) {
@@ -66,15 +89,27 @@ function shape(parent, geometry, color, x, y, z, deviceId) {
 }
 
 function addFurniture(room, item, template, device, window) {
-  const position=window?curtainAnchor(window,4):{x:room.x+item.x,y:room.y+item.y,angle:item.angle||0}
+  const position=window?curtainAnchor(window,assets&&!props.editable?6:4):{x:room.x+item.x,y:room.y+item.y,angle:item.angle||0}
   const group = new THREE.Group()
   group.position.set(position.x,floorLevel,position.y)
   group.rotation.y = -THREE.MathUtils.degToRad(position.angle)
   model.add(group)
   if(item.type===robotType && !props.editable)robotModels.set(item.id,group)
   const interactiveId=device?.id || (item.type===robotType?item.id:undefined)
-  for(const part of furnitureParts(template,device,window?.span)){
-    const geometry=part.kind==='box'?new THREE.BoxGeometry(...part.size)
+  const visual=item.type===robotType?{active:home.value.robots?.[item.id]?.status==='清扫中'}:device
+  if(assets){
+    const register=mesh=>{
+      if(interactiveId){mesh.userData.id=interactiveId;targets.push(mesh)}
+      markEditable(mesh,'furniture',item.id)
+    }
+    if(furnish(group,item,template,visual,window,assets,register,decor.value&&!props.editable,room)){
+      if(template.icon==='curtain'&&window)curtains.push({group,side:window.side})
+      return
+    }
+  }
+  for(const part of furnitureParts(template,visual,window?.span)){
+    const geometry=part.rounded && renderer.isWebGLRenderer?new RoundedBoxGeometry(...part.size,1,1.8)
+      :part.kind==='box'?new THREE.BoxGeometry(...part.size)
       :part.kind==='cylinder'?new THREE.CylinderGeometry(...part.geometry)
         :part.kind==='sphere'?new THREE.SphereGeometry(...part.geometry):new THREE.CircleGeometry(...part.geometry)
     const solid=part.kind!=='glow'
@@ -88,9 +123,11 @@ function addFurniture(room, item, template, device, window) {
   }
 }
 
+const curtains=[]
 function draw() {
   if (!renderer || !home.value) return
   clearModel()
+  curtains.length=0
   model = new THREE.Group()
   model.position.copy(origin)
   scene.add(model)
@@ -102,6 +139,39 @@ function draw() {
   if (entrance) openings.push(entrance)
   const windows=layoutWindows(layout,entrance)
   const windowsById=new Map(windows.map(window=>[window.id,window]))
+  const roomId=props.editable||!rooms.has(focus.value)?'':focus.value
+  scene.background.setHex(night.value?0x18283c:0xe9e6df)
+  sky.intensity=night.value ? .62 : 2.1
+  sun.intensity=night.value ? .48 : 2.05
+  sun.color.setHex(night.value?0x93bdff:0xfff1de)
+  if(assets){
+    cutaway=buildInterior({layout,devices,model,assets,openings,windows,markEditable,windowTargets,
+      decor:decor.value,night:night.value,focus:roomId,full:full.value,editing:props.editable})
+  }else{
+    drawBasic(layout,openings,windows)
+  }
+  let lightCount=0
+  for (const item of layout.furniture) {
+    if(roomId&&item.roomId!==roomId)continue
+    const device=devices.find(d=>d.id===item.id)
+    if(assets&&device?.online&&device.state.power&&catalog[item.type].icon==='light'&&lightCount<6){
+      const room=rooms.get(item.roomId)
+      const light=new THREE.PointLight(device.state.colorTemp>4500?0xc6e5ff:0xffc580,
+        (night.value?22000:15000)*(.45+(device.state.brightness||0)/100),190)
+      light.position.set(room.x+item.x,78,room.y+item.y)
+      model.add(light)
+      lightCount++
+    }
+    const position=poses.value[item.id]
+    if(position)addFurniture({x:0,y:0},{...item,x:position.x,y:position.y},catalog[item.type])
+    else addFurniture(rooms.get(item.roomId),item,catalog[item.type],device,
+      item.type===curtainType?windowsById.get(item.windowId):null)
+  }
+  render()
+}
+
+// Keep the lightweight SVG editor for browsers without WebGL.
+function drawBasic(layout,openings,windows){
   function box(x,z,w,d,h,color) {
     return shape(model,new THREE.BoxGeometry(w,h,d),color,x,h/2,z)
   }
@@ -114,13 +184,15 @@ function draw() {
     .map(edge=>({...edge,low:true})))
   for (const w of wallPieces(walls,[...openings,...windows])) {
     const dx=w.x2-w.x1, dz=w.y2-w.y1
-    const wall=box((w.x1+w.x2)/2,(w.y1+w.y2)/2,Math.hypot(dx,dz),w.thickness??4,w.low?10:25,0x779184)
-    wall.rotation.y=-Math.atan2(dz,dx)
+    const wall=box((w.x1+w.x2)/2,(w.y1+w.y2)/2,Math.hypot(dx,dz),w.thickness??4,w.low?10:25,0x9aafba)
+    const trim=box((w.x1+w.x2)/2,(w.y1+w.y2)/2,Math.hypot(dx,dz),(w.thickness??4)+.6,1.4,0xfdf6e8)
+    trim.position.y=w.low?10:25
+    trim.rotation.y=wall.rotation.y=-Math.atan2(dz,dx)
     if(w.wallIndex!==undefined)markEditable(wall,'wall',w.wallIndex)
   }
   for (const window of windows) {
     const rotation=-Math.atan2(window.y2-window.y1,window.x2-window.x1)
-    box(window.x,window.y,window.span,4,6,0x779184).rotation.y=rotation
+    box(window.x,window.y,window.span,4,6,0x9aafba).rotation.y=rotation
     const glass=box(window.x,window.y,window.span,2,16,0x79b9d5)
     glass.position.y=14
     glass.rotation.y=rotation
@@ -137,13 +209,6 @@ function draw() {
     threshold.rotation.y=-Math.atan2(dz,dx)
     markEditable(threshold,door.entrance?'entrance':'door',door.entrance?'entrance':door.id)
   }
-  for (const item of layout.furniture) {
-    const position=poses.value[item.id]
-    if(position)addFurniture({x:0,y:0},{...item,x:position.x,y:position.y},catalog[item.type])
-    else addFurniture(rooms.get(item.roomId),item,catalog[item.type],devices.find(d=>d.id===item.id),
-      item.type===curtainType?windowsById.get(item.windowId):null)
-  }
-  renderer.render(scene,camera)
 }
 
 function screenRay(event,bounds,view=camera,xOffset=0,yOffset=0){
@@ -202,8 +267,14 @@ function pick(event, robotOnly=false) {
   const hit=ray.intersectObjects(targets)[0]
   if (hit){
     const id=hit.object.userData.id
-    if(props.layout.furniture.some(item=>item.id===id&&item.type===robotType))emit('select-robot',id)
-    else if(!robotOnly)emit('open-device',id)
+    if(props.layout.furniture.some(item=>item.id===id&&item.type===robotType)){
+      expanded.value=false
+      emit('select-robot',id)
+    }
+    else if(!robotOnly){
+      expanded.value=false
+      emit('open-device',id)
+    }
   }
 }
 
@@ -218,7 +289,7 @@ function toggleOrbit(){
 }
 
 function resetView() {
-  const rooms = props.layout.rooms
+  const rooms = props.layout.rooms.filter(r=>!focus.value||props.editable||r.id===focus.value)
   const center = new THREE.Vector3(0,0,0)
   let span = 550
   if (rooms.length) {
@@ -227,11 +298,20 @@ function resetView() {
     center.set((left+right)/2-380,0,(top+bottom)/2-212.5)
     span=Math.max(180,(right-left)/Math.min(camera.aspect,1.6),bottom-top)
   }
+  if(assets){
+    center.y=props.editable?0:focus.value?51:20
+    sun.position.copy(center).add(new THREE.Vector3(180,530,215))
+    sun.target.position.copy(center)
+    const extent=Math.max(300,span*1.1)
+    Object.assign(sun.shadow.camera,{left:-extent,right:extent,bottom:-extent,top:extent,far:extent+900})
+    sun.shadow.camera.updateProjectionMatrix()
+  }
   controls.target.copy(center)
   controls.maxDistance=Math.max(2100,span*5)
   camera.far=Math.max(5000,span*8)
   camera.updateProjectionMatrix()
-  camera.position.copy(center).addScaledVector(new THREE.Vector3(.8,1.25,1.05),span)
+  const direction=!assets||props.editable?[.8,1.25,1.05]:focus.value?[.52,1,1.34]:[.59,1.35,1.12]
+  camera.position.copy(center).addScaledVector(new THREE.Vector3(...direction),span)
   controls.update()
 }
 
@@ -239,26 +319,40 @@ onMounted(() => {
   try { renderer=new THREE.WebGLRenderer({antialias:true}) }
   catch { renderer=new SVGRenderer() }
   scene=new THREE.Scene()
-  scene.background=new THREE.Color(0xf2f4eb)
+  scene.background=new THREE.Color(0xe6eef4)
   camera=new THREE.PerspectiveCamera(42,1,1,5000)
-  scene.add(new THREE.HemisphereLight(0xffffff,0x898477,1.8))
-  const sun=new THREE.DirectionalLight(0xffffff,1.6)
+  sky=new THREE.HemisphereLight(0xfffaf3,0xd4c8bd,2)
+  scene.add(sky)
+  sun=new THREE.DirectionalLight(0xffffff,1.6)
   sun.position.set(-150,400,200)
-  scene.add(sun)
+  if(renderer.isWebGLRenderer){
+    webgl.value=true
+    assets=interiorAssets(draw)
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5))
+    renderer.shadowMap.enabled=true
+    renderer.shadowMap.type=THREE.PCFShadowMap
+    sun.castShadow=true
+    Object.assign(sun.shadow.camera,{left:-500,right:500,top:460,bottom:-460,far:1200})
+    sun.shadow.camera.updateProjectionMatrix()
+    sun.shadow.mapSize.set(1024,1024)
+    sun.shadow.normalBias=.65
+  }
+  scene.add(sun,sun.target)
+  window.addEventListener('keydown',collapse)
   host.value.appendChild(renderer.domElement)
   controls=new OrbitControls(camera,renderer.domElement)
   updateControls()
   controls.maxPolarAngle=Math.PI*.47
   controls.minDistance=60
   controls.maxDistance=2100
-  controls.addEventListener('change',()=>renderer.render(scene,camera))
+  controls.addEventListener('change',render)
   function size() {
     const {clientWidth:w,clientHeight:h}=host.value
     if (!w || !h) return
     renderer.setSize(w,h)
     camera.aspect=w/h
     camera.updateProjectionMatrix()
-    renderer.render(scene,camera)
+    render()
   }
   size()
   resetView()
@@ -267,16 +361,34 @@ onMounted(() => {
   draw()
 })
 watch(()=>props.editable,editable=>{
-  if(!editable)orbitOnly.value=false
+  if(editable){focus.value='';expanded.value=false}
+  else orbitOnly.value=false
+  resetView()
   updateControls()
+})
+watch([night,full,decor],draw)
+watch(focus,()=>{resetView();draw()})
+watch(()=>props.layout.rooms.map(r=>r.id).join(','),()=>{
+  if(!props.layout.rooms.some(r=>r.id===focus.value))focus.value=''
 })
 watch(()=>props.placing,placing=>{if(placing)orbitOnly.value=false})
 watch(() => JSON.stringify([props.layout,props.editable,props.selection,[...(props.overlapIds||[])].filter(id=>typeof id==='string'),home.value?.catalog,home.value?.devices.map(d=>[d.id,d.statusVersion,d.online]),
   Object.entries(home.value?.robots||{}).map(([id,job])=>[id,job.routeStale,job.status])]),draw)
-onBeforeUnmount(() => { observer?.disconnect();clearModel();controls?.dispose();renderer?.dispose?.() })
+onBeforeUnmount(() => { window.removeEventListener('keydown',collapse);observer?.disconnect();clearModel();assets?.dispose();scene?.children.forEach(light=>light.shadow?.dispose());controls?.dispose();renderer?.dispose?.() })
 </script>
 
 <template>
+  <div class="studio" :class="{expanded}">
+  <div class="studio-tools" v-if="!editable&&webgl">
+    <select aria-label="三维房间特写" v-model="focus">
+      <option value="">全屋视角</option>
+      <option v-for="room in layout.rooms" :key="room.id" :value="room.id">{{room.name}}特写</option>
+    </select>
+    <button title="切换白天与夜晚光照" :aria-pressed="night" @click="night=!night">{{night?'夜晚':'白天'}}</button>
+    <button title="切换完整墙高与自动剖面" :aria-pressed="full" @click="full=!full">{{full?'全高墙':'剖面墙'}}</button>
+    <button :aria-pressed="decor" @click="decor=!decor">软装</button>
+    <button @click="expanded=!expanded">{{expanded?'退出大图':'放大展示'}}</button>
+  </div>
   <div ref="host" class="volume" :class="{editable,placing:placing&&!orbitOnly,orbitOnly}" :aria-label="editable?'可编辑的三维户型':'交互式三维户型'"
     @pointerdown.capture="startEdit" @pointermove="!orbitOnly&&$emit('pointer-move',$event)"
     @pointerup="$emit('pointer-up',$event)" @pointercancel="$emit('pointer-cancel',$event)"
@@ -290,8 +402,16 @@ onBeforeUnmount(() => { observer?.disconnect();clearModel();controls?.dispose();
       <button type="button" @click="resetView">复位视角</button>
     </div>
   </div>
+  </div>
 </template>
 <style scoped>
+.studio{min-width:0}
+.studio.expanded{position:fixed;inset:0;z-index:25;background:#fff;padding:14px;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.expanded .volume{height:100%}
+.studio-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:9px}
+.studio-tools :is(select,button){padding:6px 10px;background:white;border:1px solid var(--line);border-radius:8px;font-size:13px;color:var(--accent)}
+.studio-tools button[aria-pressed=true]{background:var(--tint)}
+.studio-tools button:last-child{margin-left:auto;background:var(--accent);color:white}
 .volume{height:clamp(300px,38vw,460px);overflow:hidden;border-radius:9px;background:#f2f4eb}
 .volume :deep(svg),.volume :deep(canvas){display:block;width:100%;height:100%;touch-action:none}
 .volume.editable{cursor:grab;}

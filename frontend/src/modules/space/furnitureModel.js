@@ -4,7 +4,7 @@ const ceiling = 132
 
 export function furnitureParts(template,device,windowSpan) {
   const {width:w,height:d,icon}=template
-  const wood=0xa78265
+  const wood=0x996c50
   const parts=[]
   const box=(width,height,depth,color,x,y,z)=>parts.push({kind:'box',size:[width,height,depth],color,x,y,z})
   const cylinder=(top,bottom,height,color,y,segments=16)=>{
@@ -12,27 +12,40 @@ export function furnitureParts(template,device,windowSpan) {
     parts.push({kind:'cylinder',size:[diameter,height,diameter],geometry:[top,bottom,height,segments],color,x:0,y,z:0})
   }
   const state=device?.state||{}
+  const on=device?.online && state.power
+  const soft=(...args)=>{box(...args);parts.at(-1).rounded=true}
   switch(icon){
     case 'sofa':
-      box(w,6,d,wood,0,4,0)
-      box(w*.82,6,d*.92,0x95ad99,1,9,0)
-      box(w*.16,18,d,0x698774,-w*.42,10,0)
-      for(const side of [-1,1])box(w,11,d*.09,0x789382,0,8,side*d*.46)
+      soft(w,6,d,0x32565b,0,5,0)
+      for(const row of [-1,0,1]){
+        soft(w*.78,6,d*.266,0x78aaa4,w*.08,10,row*d*.27)
+        soft(w*.2,18,d*.267,0x4a817e,-w*.39,13,row*d*.27)
+      }
+      for(const side of [-1,1]){
+        soft(w,13,d*.09,0x528883,0,10,side*d*.45)
+        soft(w*.16,10,d*.17,side>0?0xf0af6c:0xffe6c6,-w*.19,16,side*d*.30)
+      }
       break
     case 'bed':
       box(w,6,d,wood,0,3,0)
-      box(w*.97,5,d*.96,0xf7eee1,0,8,0)
-      box(w*.99,2,d*.62,0x839ca9,0,11,d*.18)
-      for(const side of [-1,1])box(w*.36,3,d*.19,0xe8e2cd,side*w*.23,12,-d*.32)
+      soft(w,21,d*.065,0x514b49,0,11,-d*.46)
+      soft(w*.97,6,d*.91,0xfff6e8,0,8,d*.02)
+      soft(w*.99,4,d*.62,0x7292ad,0,12,d*.18)
+      soft(w,2,d*.11,0xf5dfc2,0,14,-d*.06)
+      box(w,1,d*.14,0x395875,0,14,d*.35)
+      for(const side of [-1,1])soft(w*.38,5,d*.19,0xfff8ea,side*w*.23,13,-d*.29)
       break
     case 'table':
-      for(const x of [-1,1])for(const z of [-1,1])box(4,16,4,wood,x*w*.39,8,z*d*.38)
-      box(w,4,d,0xc39d72,0,18,0)
+      for(const x of [-1,1])for(const z of [-1,1])box(3,16,3,0x404952,x*w*.39,8,z*d*.38)
+      soft(w,4,d,0xd3a576,0,18,0)
+      box(w*.23,.45,d*.96,0x567b79,0,20.2,0)
+      cylinder(4,2,6,0xfff2d6,23)
       break
     case 'chair':
-      for(const x of [-1,1])for(const z of [-1,1])box(3,10,3,wood,x*w*.36,5,z*d*.36)
-      box(w,3,d,wood,0,11,0)
-      box(w,12,3,0x829e8c,0,17,-d*.43)
+      for(const x of [-1,1])for(const z of [-1,1])box(2,10,2,wood,x*w*.36,5,z*d*.36)
+      soft(w,4,d,0xdb985a,0,11,0)
+      for(const x of [-1,1])box(2,13,2,wood,x*w*.36,17,-d*.43)
+      soft(w,8,4,0xe3aa71,0,22,-d*.43)
       break
     case 'cabinet':
     case 'wardrobe': {
@@ -47,7 +60,10 @@ export function furnitureParts(template,device,windowSpan) {
       break
     case 'screen':
       box(w,12,d,wood,0,6,0)
-      box(w*.8,16,2,0x42545a,0,22,-d*.15)
+      box(w*.36,1,d*.55,0x263244,0,12.5,0)
+      box(4,5,3,0x263244,0,15,0)
+      soft(w*.9,21,3,0x192331,0,26,0)
+      box(w*.84,18,.5,on?0x55c5df:0x314158,0,26,1.6)
       break
     case 'plant':
       cylinder(w*.28,w*.21,11,0xa87a61,5.5,12)
@@ -72,19 +88,26 @@ export function furnitureParts(template,device,windowSpan) {
       const span=windowSpan??w
       const panel=Math.max(span*.09,span*.5*(1-(state.opening||0)/100))
       box(span,2,3,wood,0,windowSpan?22:109,0)
-      for(const side of [-1,1])box(panel,windowSpan?18:96,4,0x9daec7,side*(span-panel)/2,windowSpan?12:60,0)
+      for(const side of [-1,1])for(let i=0;i<6;i++)
+        box(panel/6,windowSpan?18:96,i%2?4:3,i%2?0x849ab5:0xb1c3d6,side*(span/2-(i+.5)*panel/6),windowSpan?12:60,0)
       break
     }
     case 'cooling':
-      box(w,12,d*.45,device?.online?0xe4e9e6:0xada6a2,0,105,0)
-      box(w*.83,2,2,state.power?0x4cafa9:0x7b8882,0,102,d*.22)
+      soft(w,12,d*.45,device?.online?0xe4e9e6:0xada6a2,0,105,0)
+      box(w*.15,1.6,1,on?0x22e7bf:0x899aa3,w*.31,107,d*.23)
+      box(w*.83,2,2,on?0x4cafa9:0x7b8882,0,102,d*.22)
       break
     case 'vacuum':
       cylinder(w/2,w/2,4,0x526862,2,24)
-      cylinder(w*.14,w*.14,2,0xa7cec0,5,12)
+      cylinder(w*.48,w*.48,1,0xf1f4f6,4.4,24)
+      cylinder(w*.16,w*.16,2,0x354858,5.6,20)
+      box(w*.21,.6,1.5,device?.active?0x19ddab:0xe49352,0,5,w*.29)
       break
     case 'refrigerator':
-      box(w,31,d,0xd4e1e2,0,15.5,0)
+      soft(w,35,d,0x778893,0,17.5,0)
+      soft(w*.98,20,3,0xdbe6ee,0,10.5,d*.46)
+      soft(w*.98,13,3,0xb6c8d6,0,28,d*.46)
+      box(w*.25,4,1,0x274551,w*.2,27,d*.5+1)
       box(w*.9,1,1,0x789597,0,21,d/2)
       for(const height of [14,25])box(2,5,2,0x637c81,-w*.31,height,d/2)
       break
