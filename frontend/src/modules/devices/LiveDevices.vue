@@ -25,7 +25,7 @@ const history=computed(()=>{
 const points=computed(()=>{const v=history.value,lo=Math.min(...v),hi=Math.max(...v);return v.map((n,i)=>[5+i*230/Math.max(1,v.length-1),60-(n-lo)*50/(hi-lo||1)].join(',')).join(' ')})
 async function command(k){
   pending.value=true
-  try{await act(async()=>{const out=await api('/devices/'+selected.value+'/commands','POST',{requestId:crypto.randomUUID(),capability:k,value:values.value[k]});await refresh();result.value=out.reason||'设备已确认'})}finally{pending.value=false}
+  try{await act(async()=>{const out=await api('/devices/'+selected.value+'/commands','POST',{requestId:crypto.randomUUID(),capability:k,value:values.value[k]});await refresh();result.value=out.status==='SUCCEEDED'?'设备已确认':out.reason||'未确认'})}finally{pending.value=false}
 }
 async function simulate(mode){await act(async()=>{await api('/devices/'+selected.value+'/simulator','PUT',{online:mode!=='离线',fault:mode==='离线'?'正常':mode});await refresh()})}
 </script>

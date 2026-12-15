@@ -1,8 +1,29 @@
-import { computed, ref, shallowRef } from 'vue'
+import {notify,changes,clearNotices} from './notices.js'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { furnitureCatalog, robotType } from '../modules/space/floorPlan.js'
 export const home = shallowRef(null)
 export const role = ref('')
 export const error = ref('')
+watch(role,()=>{clearNotices();runs.clear();error.value=''})
+watch(error,msg=>{if(msg&&role.value)notify(msg,true)})
+const runs=new Map()
+export function reportScene(run){
+  if(!run?.id||runs.get(run.id)===run.status)return
+  runs.set(run.id,run.status)
+  if(runs.size>60)runs.delete(runs.keys().next().value)
+  const name=home.value?.scenes.find(s=>s.id===run.sceneId)?.name||'场景'
+  const failed=run.steps.filter(x=>['FAILED','TIMEOUT','SKIPPED'].includes(x.status))
+  notify(name+' · '+({RUNNING:'执行中',COMPLETED:'已完成',PARTIAL:'部分动作未完成'}[run.status]||run.status)
+    +(failed.length?' · '+failed.map(x=>x.reason||x.deviceId).join('、'):''),!!failed.length)
+}
+export async function followScene(run){
+  reportScene(run)
+  while(role.value&&run.status==='RUNNING'){
+    await new Promise(resolve=>setTimeout(resolve,1500))
+    if(!role.value)return
+    run=await api('/scene-runs/'+run.id)
+  }
+}
 export const selected = ref('')
 export const saving = ref(false)
 export const controls = computed(() => {
@@ -23,23 +44,29 @@ export async function robotCommand(id, action) {
   } finally { robotBusy.value = false }
 }
 let generation = 0
-export async function api(path, method = 'GET', body) {
+export async function api(path, method = 'GET', body,quiet=false) {
   const response = await fetch('/api' + path, {
-    method, credentials: 'same-origin', headers: body ? {'Content-Type':'application/json'} : {},
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
+    signal:AbortSignal.timeout(path.startsWith('/ai/')?65000:20000),
+    method, credentials: 'same-origin', headers: body && !(body instanceof FormData) ? {'Content-Type':'application/json'} : {},
+    body: body instanceof FormData ? body : JSON.stringify(body),
+  }).catch(e=>{throw new Error(e.name==='TimeoutError'?'请求超时，请核对最新状态':'连接失败，请检查服务')})
   if (!response.ok) {
     if (response.status === 401) { role.value = ''; home.value = null; generation++ }
     const problem = await response.json().catch(() => ({}))
     throw new Error(problem.message || '请求失败 ' + response.status)
   }
-  return response.status === 204 ? null : response.json()
+  const out=response.status===204?null:await response.json()
+  if(!quiet&&path.endsWith('/commands'))notify((out.snapshot?.name||home.value?.devices.find(d=>d.id===out.deviceId)?.name||'设备')+' · '+(out.status==='SUCCEEDED'?'控制成功':out.reason||'未确认'),out.status!=='SUCCEEDED')
+  if((path==='/scenes'&&method==='POST')||(path.startsWith('/scene-runs/')&&out))reportScene(out)
+  if(path==='/robot'&&out?.status&&!['已完成','已归位'].includes(out.status))notify('扫地机器人 · '+out.status)
+  return out
 }
 export async function refresh() {
   const current = ++generation
   const next = await api('/workspace')
   if (current !== generation || !role.value) return
   Object.assign(furnitureCatalog, next.catalog)
+  changes(next,home.value)
   home.value = next
   if (!controls.value.some(d => d.id === selected.value)) selected.value = controls.value[0]?.id || ''
 }

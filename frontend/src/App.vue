@@ -1,5 +1,8 @@
 <script setup>
 import {ref,nextTick,onMounted,onBeforeUnmount} from 'vue'
+import Assistant from './Assistant.vue'
+import QuickHome from './QuickHome.vue'
+import {notices,toast,clearNotices} from './shared/notices.js'
 import SpaceModule from './modules/space/SpaceModule.vue'
 import Inventory from './modules/space/Inventory.vue'
 import LiveDevices from './modules/devices/LiveDevices.vue'
@@ -16,6 +19,12 @@ const editingLayout=ref(false)
 const layoutDirty=ref(false)
 const toolPanel=ref(null)
 const toolBody=ref(null)
+const simple=ref(localStorage.getItem('home.mode')==='simple')
+const inbox=ref(false),chat=ref(false)
+function toggleMode(){
+  simple.value=!simple.value
+  localStorage.setItem('home.mode',simple.value?'simple':'advanced')
+}
 let timer,active=true
 function syncPage(showPanel=false) {
   const path=window.location.hash.replace(/^#\/?/,'')
@@ -37,7 +46,7 @@ onMounted(async()=>{
 })
 onBeforeUnmount(()=>{active=false;clearTimeout(timer);window.removeEventListener('hashchange',syncPage)})
 function login(){act(async()=>{role.value=(await api('/session','POST',{username:username.value,password:password.value})).role;password.value='';await refresh()})}
-function logout(){act(async()=>{await api('/session','DELETE');role.value='';home.value=null;editingLayout.value=false;layoutDirty.value=false})}
+function logout(){act(async()=>{await api('/session','DELETE');role.value='';home.value=null;editingLayout.value=false;layoutDirty.value=false;chat.value=false;inbox.value=false})}
 function openRoom(id){
   roomId.value=id
   if(window.location.hash==='#/environment')syncPage(true)
@@ -52,11 +61,23 @@ function openDevice(id){
 <template>
   <header class="topbar"><div class="topbar-inner">
     <a class="brand" href="#/space"><span class="brand-mark"><AppIcon name="home"/></span>智能家居</a>
-    <nav v-if="role" class="navigation" aria-label="工作区">
+    <nav v-if="role&&!simple" class="navigation" aria-label="工作区">
       <a v-for="(name,id) in pages" :key="id" :href="'#/'+id" :aria-current="page===id?'page':undefined">{{name}}</a>
     </nav>
-    <button v-if="role" class="preview-label" @click="logout">{{role==='admin'?'管理员':'家庭成员'}} · 退出</button>
+    <div v-if="role" class="actions panel-actions">
+      <button class="preview-label" @click="toggleMode">{{simple?'高级':'简易'}}模式</button>
+      <button class="preview-label assistant" @click="chat=!chat;inbox=false">AI 管家</button>
+      <button class="preview-label" @click="inbox=!inbox;chat=false">通知 {{notices.filter(n=>!n.read).length}}</button>
+      <button class="preview-label" @click="logout">{{role==='admin'?'管理员':'家庭成员'}} · 退出</button>
+    </div>
   </div></header>
+  <div v-if="role&&toast" role="status" class="toast" :class="{warn:toast.warn,above:chat}" @click="toast=null">{{toast.text}}</div>
+  <aside v-if="role&&inbox" class="drawer panel live">
+    <div class="panel-actions"><h2>通知</h2><button @click="notices.forEach(n=>n.read=true)">全部已读</button><button @click="clearNotices">清除</button><button @click="inbox=false">关闭</button></div>
+    <p v-if="!notices.length">暂无消息</p>
+    <button v-for="n in notices" :key="n.id" class="notice" @click="n.read=true">{{n.read?'':'● '}}{{n.time}} · {{n.text}}</button>
+  </aside>
+  <Assistant v-if="role&&home" :open="chat" @close="chat=false"/>
   <main id="main" class="workspace">
     <p v-if="error" role="alert" class="error">{{error}} <button @click="error=''">关闭</button></p>
     <p v-if="starting">正在连接工作台…</p>
@@ -67,6 +88,8 @@ function openDevice(id){
       <button>登录</button>
     </form>
     <template v-else-if="home">
+      <QuickHome v-if="simple" :dirty="layoutDirty"/>
+      <div v-show="!simple">
       <AutomationPanel v-show="page==='automation'" v-model="roomId"/>
       <div v-show="page!=='automation'" class="workspace-heading">
         <div><h1>家居工作台</h1><p>{{home.layout.rooms.length}} 个房间 · {{home.layout.furniture.length}} 件物品</p></div>
@@ -82,10 +105,20 @@ function openDevice(id){
           </div>
         </aside>
       </div>
+      </div>
     </template>
   </main>
 </template>
 <style>
+.actions .preview-label {font-size:13px;border-radius:9px}
+.actions .assistant,.toast {color:white;background:var(--accent)}
+.drawer,.toast {position:fixed;right:16px;z-index:32;width:min(410px,calc(100vw - 32px));overflow:auto;overflow-wrap:anywhere;box-shadow:0 12px 50px #122c4430}
+.drawer {top:76px;max-height:calc(100dvh - 94px)}
+.toast {bottom:18px;border-radius:12px;padding:13px 18px;max-height:120px;z-index:34;cursor:pointer;white-space:pre-line}
+.toast.above {bottom:auto;top:8px;max-height:62px}
+.toast.warn {background:#984817}
+.live button.notice {display:block;text-align:left;white-space:normal;width:100%;margin-top:10px}
+@media(max-width:1150px){.navigation{order:3;flex-basis:100%}.actions{gap:4px}.actions .preview-label{padding:6px}}
 .live {padding:20px;}
 .live h2 {font-size:19px;}
 .live p {color:var(--muted);font-size:13px;}

@@ -1,4 +1,5 @@
 <script setup>
+import {notify} from '../../shared/notices.js'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { home, role, persist, refresh, error, saving, selected, api, robotBusy, robotCommand } from '../../shared/home.js'
 import { robotLabel, canResume } from './robotMotion.js'
@@ -671,6 +672,7 @@ async function toggleRobot(dock=false) {
     await robotCommand(activeRobot.value.id,dock?'dock':cleaning.value?'stop':'start')
   } catch (e) {
     robotError.value=e.message
+    notify(e.message,true)
   }
 }
 
