@@ -20,11 +20,13 @@ import static edu.home.services.Control.*;
 @Service
 @Transactional
 public class Workspace {
+    private final Timers timers;
     private final Records r;final Control c;final Strategy strategy;final Temperature temperature;
     private final ObjectMapper json;
     private final RoomEnvironment rooms;
     private final Automation automation;
-    Workspace(Records r,Control c,Strategy s,Temperature temperature,ObjectMapper json,RoomEnvironment rooms,Automation automation){
+    Workspace(Timers timers,Records r,Control c,Strategy s,Temperature temperature,ObjectMapper json,RoomEnvironment rooms,Automation automation){
+        this.timers=timers;
         this.automation=automation;
         this.rooms=rooms;
         this.r=r;this.c=c;strategy=s;this.temperature=temperature;this.json=json;
@@ -68,14 +70,29 @@ public class Workspace {
     private void initializeFurnitureCatalog() throws java.io.IOException {
         var catalog=r.get("catalog");
         boolean expanded=r.get("furnitureCatalogDefaults").isEmpty();
-        if(!expanded&&catalog.has("refrigerator"))return;
+        if(r.get("furnitureCatalogDefaults").path("version").asInt()>=2)return;
+        var added=Set.of("smartTV","smartFan","airPurifier","humidifier","smartSocket","refrigerator");
         try(var in=new ClassPathResource("furniture-catalog.json").getInputStream()){
             json.readTree(in).fields().forEachRemaining(entry -> {
-                if((expanded||entry.getKey().equals("refrigerator"))&&!catalog.has(entry.getKey()))catalog.set(entry.getKey(),entry.getValue());
+                if((expanded||added.contains(entry.getKey()))&&!catalog.has(entry.getKey()))catalog.set(entry.getKey(),entry.getValue());
             });
         }
+        var fridge=catalog.path("refrigerator");
+        if(Temperature.refrigerator(fridge)&&fridge.path("capabilities") instanceof ObjectNode caps
+            &&caps.has("targetTemp")&&!caps.has("freezerTemp")){
+            caps.putArray("freezerTemp").add(-24).add(-12);
+            for(var d:r.list("dev:"))if("refrigerator".equals(d.path("type").asText())){
+                d.set("capabilities",caps);
+                ((ObjectNode)d.get("state")).put("freezerTemp",-18);
+                r.put("dev:"+d.path("id").asText(),d);
+            }
+        }
         r.put("catalog",catalog);
-        r.put("furnitureCatalogDefaults",r.object().put("version",1));
+        for(var item:r.get("layout").path("furniture"))if(added.contains(item.path("type").asText())){
+            invalidateRobotRoutes();
+            break;
+        }
+        r.put("furnitureCatalogDefaults",r.object().put("version",2));
     }
     private void initializeRobotFurniture(){
         var catalog=r.get("catalog");
@@ -257,6 +274,14 @@ public class Workspace {
         r.put(key,current);
         return current;
     }
+    private Set<String> targetRooms(ObjectNode in){
+        Set<String> ids=new LinkedHashSet<>();
+        if(in.has("roomIds")){
+            require(in.path("roomIds").isArray()&&!in.path("roomIds").isEmpty()&&!in.path("allRooms").asBoolean(),"请选择清扫房间或全屋");
+            for(var id:in.path("roomIds"))require(id.isTextual()&&ids.add(id.asText()),"清扫房间无效或重复");
+        }
+        return ids;
+    }
     public ObjectNode robot(ObjectNode in){
         lock();var layout=r.get("layout");
         var point=Robot.item(layout,in.path("furnitureId").asText());
@@ -286,6 +311,9 @@ public class Workspace {
             }
             return current;
         }
+        var targets=targetRooms(in);
+        if(!targets.isEmpty()&&(paused||isMoving(current)))
+            require(targets.equals(targetRooms(current)),"当前任务尚未结束，请先归位再切换清扫范围");
         if(isMoving(current))return current;
         if(paused){
             current.put("status","清扫中").put("motionAt",time).put("speed",2);
@@ -293,12 +321,13 @@ public class Workspace {
             return current;
         }
         boolean allRooms=in.path("allRooms").asBoolean();
-        var route=Robot.route(layout,allRooms,r.get("catalog"),point);
-        var check=robotCheck(layout,route,allRooms);
+        var route=Robot.route(layout,allRooms||!targets.isEmpty(),r.get("catalog"),point,targets);
+        var check=robotCheck(layout,route,allRooms,targets);
         require(check.path("ready").asBoolean(),check.path("message").asText());
         var robot=r.object().put("roomId",point.path("roomId").asText()).put("furnitureId",point.path("id").asText())
             .put("allRooms",allRooms).put("status","清扫中").put("index",0).put("battery",100)
             .put("cursor",0.0).put("motionAt",time).put("speed",2);
+        if(!targets.isEmpty())robot.set("roomIds",json.valueToTree(targets));
         robot.set("route",json.valueToTree(route.points()));
         robot.set("reachableRooms",check.get("reachableRooms"));
         robot.set("unreachableRooms",check.get("unreachableRooms"));
@@ -318,20 +347,21 @@ public class Workspace {
         }
         boolean allRooms=input.path("allRooms").asBoolean();
         try{
-            var route=Robot.route(plan,allRooms,catalog,Robot.item(plan,input.path("furnitureId").asText()));
-            return robotCheck(plan,route,allRooms);
+            var targets=targetRooms(input);
+            var route=Robot.route(plan,allRooms||!targets.isEmpty(),catalog,Robot.item(plan,input.path("furnitureId").asText()),targets);
+            return robotCheck(plan,route,allRooms,targets);
         }catch(ResponseStatusException e){
             return r.object().put("ready",false).put("message",e.getReason());
         }
     }
-    private ObjectNode robotCheck(ObjectNode plan,Robot.Route route,boolean allRooms){
+    private ObjectNode robotCheck(ObjectNode plan,Robot.Route route,boolean allRooms,Set<String> targets){
         var result=r.object();
         result.set("reachableRooms",json.valueToTree(route.reachedRooms()));
         var unreachable=result.putArray("unreachableRooms");
         var names=new ArrayList<String>();
-        if(allRooms)for(var room:plan.path("rooms")){
+        for(var room:plan.path("rooms")){
             String id=room.path("id").asText();
-            if(route.reachedRooms().contains(id))continue;
+            if((!allRooms&&!targets.contains(id))||route.reachedRooms().contains(id))continue;
             unreachable.add(id);
             names.add(room.path("name").asText());
         }
@@ -357,7 +387,7 @@ public class Workspace {
         if(editing)for(var item:layout.path("furniture"))if(id.equals(item.path("type").asText())){
             var old=catalog.path(id);
             require(t.path("capabilities").equals(old.path("capabilities")),"已有实例使用该模板，请复制为新模板后调整能力");
-            if((t.path("category").asText().equals("家具")||old.path("category").asText().equals("家具"))
+            if((RobotGeometry.obstacle(id,t)||RobotGeometry.obstacle(id,old))
                 &&(!t.path("category").equals(old.path("category"))||!t.path("width").equals(old.path("width"))
                 ||!t.path("height").equals(old.path("height"))))invalidateRobotRoutes();
             break;
@@ -374,6 +404,7 @@ public class Workspace {
         lock();for(var run:r.list("run:"))if(run.path("status").asText().equals("RUNNING"))strategy.advance(run);
         for(var robot:r.list("robot:"))advanceRobot(robot);
         long time=now();
+        timers.advance(this,time);
         boolean sampled=rooms.tick(time);
         if(sampled)automation.advance(time);
         temperature.sample(time,sampled);

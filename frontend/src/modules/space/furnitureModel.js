@@ -4,6 +4,7 @@ const ceiling = 132
 
 export function furnitureParts(template,device,windowSpan) {
   const {width:w,height:d,icon}=template
+  const darkBase=0x354858
   const wood=0x996c50
   const parts=[]
   const box=(width,height,depth,color,x,y,z)=>parts.push({kind:'box',size:[width,height,depth],color,x,y,z})
@@ -15,6 +16,28 @@ export function furnitureParts(template,device,windowSpan) {
   const on=device?.online && state.power
   const soft=(...args)=>{box(...args);parts.at(-1).rounded=true}
   switch(icon){
+    case 'tv':
+      box(w*.4,2,d,darkBase,0,1,0)
+      box(4,9,3,darkBase,0,6,0)
+      box(w,40,2,darkBase,0,29,0)
+      box(w*.95,37,1,on?0x59bad1:0x18202d,0,29,1)
+      break
+    case 'fan':
+      cylinder(w*.44,w*.45,3,darkBase,1.5)
+      cylinder(1,1,43,0x899aa3,22)
+      box(w,22,6,on?0x6ab5b8:0x818e95,0,44,0)
+      break
+    case 'socket':
+      box(w,3,d,0xf6f1e9,0,1.5,0)
+      for(const x of [-2,2])box(1,.4,3,darkBase,x,3,0)
+      break
+    case 'purifier':
+    case 'humidifier': {
+      const h=icon==='purifier'?32:21
+      cylinder(w*.45,w*.48,h,0xd7e3ed,h/2)
+      cylinder(w*.33,w*.33,1,on?0x47c9a8:darkBase,h)
+      break
+    }
     case 'sofa':
       soft(w,6,d,0x32565b,0,5,0)
       for(const row of [-1,0,1]){

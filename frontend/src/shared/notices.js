@@ -17,6 +17,11 @@ function abnormal(room){
   return room && (room.indoor>=35 || room.indoor<=5 || room.humidity>=90 || room.humidity<15)
 }
 export function changes(next,old){
+  if(old)for(const task of next.timers||[]){
+    const prev=old.timers?.find(t=>t.id===task.id)
+    if(task.lastAt&&(prev?.lastAt!==task.lastAt||prev?.status!==task.status))
+      notify('定时 · '+task.name+' · '+task.result,!['SUCCEEDED','RUNNING'].includes(task.status))
+  }
   for(const d of next.devices)
     if(!d.online && old?.devices.find(x=>x.id===d.id)?.online!==false)notify(d.name+' 已离线',true)
   for(const room of next.layout.rooms){

@@ -11,13 +11,17 @@ import static edu.home.core.Validation.require;
 @Service
 public class AssistantActions {
     private final Workspace workspace;
-    public AssistantActions(Workspace workspace){this.workspace=workspace;}
-    private final Map<String,String> labels=Map.of("power","电源","mode","运行模式","targetTemp","目标温度",
-        "brightness","亮度","colorTemp","色温","opening","开合度","fan","风速");
+    private final Timers timers;
+    public AssistantActions(Workspace workspace,Timers timers){this.workspace=workspace;this.timers=timers;}
+    private final Map<String,String> labels=Map.ofEntries(
+        Map.entry("power","电源"),Map.entry("mode","运行模式"),Map.entry("targetTemp","目标温度"),
+        Map.entry("brightness","亮度"),Map.entry("colorTemp","色温"),Map.entry("opening","开合度"),Map.entry("fan","风速"),
+        Map.entry("freezerTemp","冷冻温度"),Map.entry("volume","音量"),Map.entry("channel","频道"),Map.entry("speed","风速"),
+        Map.entry("swing","摇头"),Map.entry("level","档位"),Map.entry("targetHumidity","目标湿度"));
     private static ObjectNode object(){return JsonNodeFactory.instance.objectNode();}
     public ObjectNode context(){
         var s=workspace.state();
-        var out=object();
+        var out=object().put("beijingTime",java.time.LocalDateTime.now(Timers.ZONE).withNano(0).toString());
         var rooms=out.putArray("rooms");
         for(var r:s.path("layout").path("rooms")){
             var id=r.path("id").asText();
@@ -31,7 +35,7 @@ public class AssistantActions {
                 .put("name",item.path("name").asText("扫地机器人")).put("status",s.path("robots").path(id).path("status").asText("待机"));
         }
         var devices=out.putArray("devices");
-        for(var d:s.path("devices"))devices.add(((ObjectNode)d).retain("id","roomId","name","type","capabilities","state","online","temperature"));
+        for(var d:s.path("devices"))devices.add(((ObjectNode)d).retain("id","roomId","name","type","capabilities","state","online","temperature","freezerActual"));
         var scenes=out.putArray("scenes");
         for(var sc:s.path("scenes"))if(sc.path("enabled").asBoolean())scenes.add(((ObjectNode)sc).retain("id","name"));
         return out;
@@ -47,6 +51,18 @@ public class AssistantActions {
         var seen=new HashSet<String>();
         for(var a:actions){
             String id=a.path("id").asText(),kind=a.path("kind").asText();
+            if(kind.equals("timer")){
+                var action=a.path("action");
+                require(a.size()==4&&a.path("daily").isBoolean()&&a.path("at").isTextual()
+                    &&Set.of("scene","device").contains(action.path("kind").asText()),"定时计划格式不正确");
+                require(Timers.parseTime(a.path("at").asText())>Control.now(),"定时时间已过，请重新指定");
+                var step=validate(object().putArray("items").add(action),context).get(0);
+                var input=object().put("kind","timer").put("at",a.path("at").asText()).put("daily",a.path("daily").asBoolean());
+                input.set("action",step.input());
+                String label=(input.path("daily").asBoolean()?"每日，首次 ":"单次 ")+input.path("at").asText().replace('T',' ')+" 北京时间 · "+step.label();
+                steps.add(new Step(label,input,true));
+                continue;
+            }
             var target=find(context.path(switch(kind){
                 case "scene"->"scenes";case "robot"->"robots";case "device"->"devices";default->"invalid";
             }),id);
@@ -80,9 +96,18 @@ public class AssistantActions {
                 case "robot" -> {
                     var verbs=Map.of("start","全屋清扫或续扫","stop","暂停","dock","归位");
                     String action=a.path("action").asText();
-                    require(a.size()==3&&verbs.containsKey(action)&&seen.add(id),"机器人仅支持全屋清扫、暂停和归位");
+                    require(verbs.containsKey(action)&&seen.add(id)&&a.size()==(a.has("roomIds")?4:3),"机器人动作无效");
+                    if(a.has("roomIds")){
+                        require(action.equals("start")&&a.path("roomIds").isArray()&&!a.path("roomIds").isEmpty(),"清扫范围无效");
+                        var rooms=input.putArray("roomIds");
+                        var names=new StringJoiner("、");
+                        for(var room:a.path("roomIds")){
+                            names.add(find(context.path("rooms"),room.asText()).path("name").asText());
+                            rooms.add(room.asText());
+                        }
+                        name+=" 清扫 "+names;
+                    }else name+=" "+verbs.get(action);
                     input.put("action",action);
-                    name+=" "+verbs.get(action);
                 }
             }
             steps.add(new Step(name,input,review));
@@ -100,6 +125,10 @@ public class AssistantActions {
             String receipt;
             try{
                 switch(a.path("kind").asText()){
+                    case "timer" -> {
+                        timers.create(user,a);
+                        receipt="定时任务已创建";
+                    }
                     case "device" -> {
                         request.set("capability",a.get("capability"));request.set("value",a.get("value"));
                         var out=workspace.command(user,id,request);
@@ -117,8 +146,10 @@ public class AssistantActions {
                     }
                     case "robot" -> {
                         String verb=a.path("action").asText();
-                        var out=workspace.robot(object().put("furnitureId",id).put("allRooms",true)
-                            .put("stop",verb.equals("stop")).put("dock",verb.equals("dock")));
+                        var job=object().put("furnitureId",id).put("allRooms",!a.has("roomIds"))
+                            .put("stop",verb.equals("stop")).put("dock",verb.equals("dock"));
+                        if(a.has("roomIds"))job.set("roomIds",a.get("roomIds"));
+                        var out=workspace.robot(job);
                         receipt=out.path("status").asText("无任务");
                         warning|=verb.equals("stop")&&!receipt.equals("已暂停")||verb.equals("start")&&!receipt.equals("清扫中");
                     }

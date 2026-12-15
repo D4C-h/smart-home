@@ -1,5 +1,6 @@
 package edu.home.api;
 import edu.home.services.Workspace;
+import edu.home.services.Timers;
 import com.fasterxml.jackson.databind.node.*;
 import jakarta.servlet.http.*;
 import org.springframework.http.*;
@@ -11,7 +12,8 @@ import java.util.*;
 @RestController @RequestMapping("/api")
 class Api {
     final Workspace w;
-    Api(Workspace w){this.w=w;}
+    final Timers timers;
+    Api(Workspace w,Timers timers){this.w=w;this.timers=timers;}
     String user(HttpServletRequest req,boolean admin){
         var s=req.getSession(false);String name=s==null?null:(String)s.getAttribute("user");
         if(name==null)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"请先登录");
@@ -27,7 +29,23 @@ class Api {
     }
     @GetMapping("/session") Object session(HttpServletRequest q){return Map.of("role",user(q,false));}
     @DeleteMapping("/session") @ResponseStatus(HttpStatus.NO_CONTENT) void logout(HttpServletRequest q){user(q,false);q.getSession().invalidate();}
-    @GetMapping("/workspace") Object state(HttpServletRequest q){user(q,false);return w.state();}
+    @GetMapping("/workspace") Object state(HttpServletRequest q){
+        var user=user(q,false);
+        var state=w.state();
+        var rows=state.putArray("timers");
+        timers.list(user).forEach(rows::add);
+        return state;
+    }
+    @GetMapping("/timers") Object timers(HttpServletRequest q){return timers.list(user(q,false));}
+    @PostMapping("/timers") Object createTimer(@RequestBody ObjectNode input,HttpServletRequest q){return timers.create(user(q,false),input);}
+    @PutMapping("/timers/{id}") @ResponseStatus(HttpStatus.NO_CONTENT)
+    void toggleTimer(@PathVariable String id,@RequestBody ObjectNode input,HttpServletRequest q){
+        var owner=user(q,false);
+        edu.home.core.Validation.require(input.path("enabled").isBoolean(),"启停参数无效");
+        timers.change(owner,id,input.get("enabled").asBoolean());
+    }
+    @DeleteMapping("/timers/{id}") @ResponseStatus(HttpStatus.NO_CONTENT)
+    void cancelTimer(@PathVariable String id,HttpServletRequest q){timers.change(user(q,false),id,null);}
     @GetMapping("/floorplan") Object plan(HttpServletRequest q){user(q,false);return w.layout();}
     @PutMapping("/floorplan") Object plan(@RequestBody ObjectNode in,HttpServletRequest q){user(q,true);return w.layout(in);}
     @GetMapping("/devices") Object devices(HttpServletRequest q){user(q,false);return w.devices();}

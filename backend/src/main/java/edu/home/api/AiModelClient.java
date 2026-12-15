@@ -21,7 +21,10 @@ class AiModelClient {
         全部灯要逐台列出，包括离线设备。根据上下文解析刚才的设备。环境不适可结合房间设备给合理建议动作，confirm=true。
         场景用 {"kind":"scene","id":"实际ID"}，准备睡觉优先睡眠场景。
         全屋清扫或继续、暂停、归位用 {"kind":"robot","id":"实际ID","action":"start或stop或dock"}。
-        定时、延时、指定房间清扫尚未开放，必须仅回答暂不支持，严禁改成立即或全屋操作。
+        指定一个或多个房间清扫时在机器人 start 动作中必须加 "roomIds":["房间ID1","房间ID2"]，不存在的房间要追问，禁止扩大清扫范围。
+        定时、延时、每日操作必须以 beijingTime 为准计算未来北京时间，每项写成
+        {"kind":"timer","at":"YYYY-MM-DDTHH:mm:ss","daily":false,"action":{"kind":"device","id":"实际ID","capability":"opening","value":100}}。
+        每日设 daily=true。action 只允许单个设备或场景动作。严禁将定时要求当作立即执行，时间不清则追问。
         未找到设备、目标不清、指代不明时追问，禁止猜ID或换房间。只有明确低风险命令可设confirm=false，其余须确认。
         """;
     private final ObjectMapper json;

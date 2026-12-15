@@ -2,6 +2,7 @@
 import {computed,ref,watch} from 'vue'
 import {home,role,selected,api,act,refresh,labels,display,controls,robotBusy,robotCommand} from '../../shared/home.js'
 import { robotLabel, canResume } from '../space/robotMotion.js'
+import {notify} from '../../shared/notices.js'
 import TemperatureTrend from './TemperatureTrend.vue'
 defineProps({layoutDirty:Boolean})
 const current=computed(()=>controls.value.find(v=>v.id===selected.value))
@@ -16,6 +17,30 @@ watch([selected,()=>d.value?.statusVersion],async([id],previous)=>{
   const rows=await act(()=>api('/devices/'+id+'/state-logs'))
   if(selected.value===id)logs.value=rows||[]
 },{immediate:true})
+const roomIds=ref([])
+watch(selected,()=>roomIds.value=[])
+watch(()=>home.value.layout.version,()=>{
+  roomIds.value=roomIds.value.filter(id=>home.value.layout.rooms.some(r=>r.id===id))
+})
+const locked=computed(()=>cleaning.value||canResume(robot.value||{})||robot.value?.status==='归位中')
+const scope=computed(()=>locked.value?robot.value?.roomIds||[]:roomIds.value)
+const presets=[['阅读',85,4500],['暖光',55,3000],['夜灯',12,2700]]
+async function preset(brightness,colorTemp){
+  pending.value=true
+  const id=selected.value
+  try{
+    await act(async()=>{
+      const results=[]
+      for(const [capability,value] of [['power',true],['brightness',brightness],['colorTemp',colorTemp]]){
+        const out=await api('/devices/'+id+'/commands','POST',{requestId:crypto.randomUUID(),capability,value},true)
+        if(out.status!=='SUCCEEDED')results.push(out.reason||'未确认')
+      }
+      result.value=results.length?'已确认 '+(3-results.length)+'/3 · '+results[0]:'灯光预设已确认'
+      notify(result.value,!!results.length)
+      await refresh()
+    })
+  }finally{pending.value=false}
+}
 const minutes=ref(60)
 const numeric=computed(()=>Object.keys(d.value?.state||{}).filter(k=>typeof d.value.state[k]==='number'))
 const history=computed(()=>{
@@ -47,10 +72,17 @@ async function simulate(mode){await act(async()=>{await api('/devices/'+selected
         </div>
         <div class="device-settings">
           <div class="device-setting">
-            <label>全屋清扫<strong v-if="robot.route?.length && !robot.routeStale && !['归位中','已归位'].includes(robot.status)">进度 {{Math.round(100*robot.index/Math.max(1,robot.route.length-1))}}%</strong></label>
+            <div class="full">
+              <strong>清扫范围 · {{scope.length?scope.map(id=>home.layout.rooms.find(r=>r.id===id)?.name).join('、'):'全屋'}}</strong>
+              <div v-if="!locked" class="panel-actions">
+                <button @click="roomIds=[]" :class="{'primary-button':!roomIds.length}">全屋</button>
+                <label v-for="room in home.layout.rooms" :key="room.id" class="check-field"><input type="checkbox" v-model="roomIds" :value="room.id">{{room.name}}</label>
+              </div>
+            </div>
+            <label>清扫进度<strong v-if="robot.route?.length && !robot.routeStale && !['归位中','已归位'].includes(robot.status)">{{Math.round(100*robot.index/Math.max(1,robot.route.length-1))}}%<span v-if="cleaning"> · 约 {{Math.ceil((robot.route.length-1-robot.index)/120)}} 分钟</span></strong></label>
             <div class="robot-action panel-actions">
               <button class="primary-button" :disabled="robotBusy || robot.status==='归位中' || (layoutDirty && !cleaning)"
-                @click="act(()=>robotCommand(selected,cleaning?'stop':'start'))">{{robotLabel(robot)}}</button>
+                @click="act(()=>robotCommand(selected,cleaning?'stop':'start',locked?[]:roomIds))">{{robotLabel(robot)}}</button>
               <button v-if="cleaning || canResume(robot)" :disabled="robotBusy" @click="act(()=>robotCommand(selected,'dock'))">归位</button>
             </div>
           </div>
@@ -68,9 +100,13 @@ async function simulate(mode){await act(async()=>{await api('/devices/'+selected
         <span><i class="status-dot" :class="{offline:!d.online}" aria-hidden="true"></i>{{d.online?'在线':'离线'}}</span>
         <p>最近确认 {{new Date(d.updatedAt).toLocaleTimeString()}}</p>
       </div>
+      <p v-if="d.capabilities.freezerTemp" class="device-receipt">冷藏 {{d.temperature??'采样中'}} °C · 冷冻 {{d.freezerActual??'采样中'}} °C</p>
+      <div v-if="d.type==='light'&&d.capabilities.brightness&&d.capabilities.colorTemp" class="panel-actions">
+        <button v-for="[name,b,c] in presets" :key="name" :disabled="pending" @click="preset(b,c)">{{name}}</button>
+      </div>
       <div class="device-settings" aria-label="设备参数">
         <div v-for="(range,k) in d.capabilities" :key="k" class="device-setting">
-          <label :for="'device-setting-'+k">{{labels[k]||k}}<strong>当前 {{display(d.state[k])}}</strong></label>
+          <label :for="'device-setting-'+k">{{k==='targetTemp'&&d.capabilities.freezerTemp?'冷藏温度':labels[k]||k}}<strong>当前 {{display(d.state[k])}}</strong></label>
           <input v-if="typeof range[0]==='number'" :id="'device-setting-'+k" type="number" step="any" :min="range[0]" :max="range[1]" v-model.number="values[k]">
           <select v-else :id="'device-setting-'+k" v-model="values[k]"><option v-for="v in range" :key="v" :value="v">{{display(v)}}</option></select>
           <button :disabled="pending" :aria-label="'下发 '+(labels[k]||k)" @click="command(k)">下发</button>
@@ -97,6 +133,8 @@ async function simulate(mode){await act(async()=>{await api('/devices/'+selected
 .device-panel {display:grid;gap:14px;}
 .device-meta,.device-meta span {display:flex;align-items:center;gap:7px;}
 .device-meta {justify-content:space-between;flex-wrap:wrap;font-size:13px;}
+.device-setting .full{grid-column:1/-1;display:grid;gap:8px}
+.device-setting .check-field{display:flex;gap:4px}
 .robot-action {grid-column:2 / -1;justify-self:end;}
 .device-settings {border-block:1px solid var(--line);}
 .device-setting {display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr) auto;align-items:center;gap:10px;padding:9px 0;}

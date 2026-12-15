@@ -36,6 +36,11 @@ class Temperature {
             if(fridge){
                 double measured=device.path("temperature").asDouble(ambient);
                 boolean on=state.path("power").asBoolean();
+                if(state.has("freezerTemp")){
+                    double frozen=device.path("freezerActual").asDouble(ambient);
+                    double goal=on?Math.min(ambient,state.path("freezerTemp").asDouble()):ambient;
+                    device.put("freezerActual",Math.round((frozen+(goal-frozen)*(on?.09:.035))*100.0)/100.0);
+                }
                 double equilibrium=on?Math.min(ambient,target):ambient;
                 updated=Math.round((measured+(equilibrium-measured)*(on?.11:.045))*100.0)/100.0;
             }

@@ -60,12 +60,14 @@ public final class Robot {
 
     static boolean isRobot(JsonNode item) { return TYPE.equals(item.path("type").asText()); }
 
-    public static Route route(ObjectNode plan, boolean allRooms, ObjectNode catalog, JsonNode point) {
+    public static Route route(ObjectNode plan, boolean allRooms, ObjectNode catalog, JsonNode point, Set<String> targets) {
         Validation.require(point!=null,"请先在户型中放置并保存扫地机器人");
         String startRoom=point.path("roomId").asText();
         Map<String, JsonNode> rooms = new LinkedHashMap<>();
         for (var room : plan.path("rooms")) rooms.put(room.path("id").asText(), room);
         Validation.require(rooms.containsKey(startRoom), "请选择房间");
+        Validation.require(rooms.keySet().containsAll(targets),"清扫房间不存在");
+        if(targets.size()==1&&targets.contains(startRoom))allRooms=false;
         double cellBudget = 0;
         for (var entry : rooms.entrySet()) if (allRooms || entry.getKey().equals(startRoom)) {
             var room = entry.getValue();
@@ -86,7 +88,7 @@ public final class Robot {
         for (var item : plan.path("furniture")) {
             if (isRobot(item)) continue;
             var type = catalog.path(item.path("type").asText());
-            if (!type.path("category").asText().equals("家具")) continue;
+            if (!RobotGeometry.obstacle(item.path("type").asText(),type)) continue;
             String roomId = item.path("roomId").asText();
             var room = rooms.get(roomId);
             double x = room.path("x").asDouble() + item.path("x").asDouble();
@@ -154,6 +156,23 @@ public final class Robot {
             var links=nearby(first,starts,blockers,walls);
             Validation.require(!links.isEmpty(),"扫地机器人的位置与周围地面不连通，请移到更开阔的位置");
             attach(graph,owner,first,startRoom,links);
+        }
+        // Retain shortest transit paths to target cells, then cover only those branches.
+        if(!targets.isEmpty()){
+            Map<Cell,Cell> parent=new HashMap<>();
+            Deque<Cell> queue=new ArrayDeque<>();
+            queue.add(first);
+            parent.put(first,first);
+            while(!queue.isEmpty()){
+                var cell=queue.remove();
+                for(var next:graph.get(cell))if(parent.putIfAbsent(next,cell)==null)queue.add(next);
+            }
+            Set<Cell> needed=new HashSet<>();
+            for(var cell:parent.keySet())if(targets.contains(owner.get(cell))){
+                for(var cursor=cell;needed.add(cursor);cursor=parent.get(cursor)){}
+            }
+            for(var entry:graph.entrySet())
+                entry.getValue().removeIf(next->!needed.contains(next)||!entry.getKey().equals(parent.get(next)));
         }
         List<Cell> path = new ArrayList<>();
         Set<Cell> visited = new HashSet<>();

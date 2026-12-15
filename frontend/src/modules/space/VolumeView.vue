@@ -1,6 +1,8 @@
 <script setup>
 import { ref, watch, computed, onMounted, onBeforeUnmount } from 'vue'
 import * as THREE from 'three'
+import {walkMap,startWalk} from './walk.js'
+import {notify} from '../../shared/notices.js'
 import { interiorAssets } from './interiorAssets.js'
 import { furnish } from './interiorFurniture.js'
 import { buildInterior, wallScale } from './interiorRoom.js'
@@ -18,13 +20,51 @@ const props = defineProps({layout:{type:Object,required:true},editable:Boolean,p
 const emit = defineEmits(['open-device','select-robot','move','pointer-move','pointer-up','pointer-cancel','place','drag-over','drop','clear-preview'])
 const host = ref(null)
 const webgl=ref(false)
+const walking=ref(false),nearby=ref(null),currentRoom=ref('')
+let stopWalk
+function enterWalk(){
+  const map=walkMap(props.layout,home.value.catalog),point=map.spawn(focus.value)
+  if(!point)return notify('此区域没有可站立的空地，请调整家具或切换房间',true)
+  controls.enabled=false
+  walking.value=true
+  expanded.value=true
+  draw()
+  stopWalk=startWalk({camera,host:host.value,origin,map,point,leave:leaveWalk,frame(pos,room,paint=true){
+    currentRoom.value=room?.name
+    let best=70,device=null
+    for(const item of props.layout.furniture){
+      const target=deviceOptions.value.find(d=>d.id===item.id)
+      if(!target)continue
+      const robot=poses.value[item.id]
+      if(robot?map.roomAt(robot.x,robot.y)!==room:item.roomId!==room?.id)continue
+      const dx=(robot?.x??room.x+item.x)-pos.x,dz=(robot?.y??room.y+item.y)-pos.z
+      const distance=Math.hypot(dx,dz)
+      if(distance<best){best=distance;device=target}
+    }
+    nearby.value=device
+    if(paint)render()
+  }})
+}
+function leaveWalk(interact=false){
+  if(!walking.value)return
+  const device=nearby.value
+  stopWalk?.()
+  stopWalk=null
+  walking.value=expanded.value=false
+  controls.enabled=true
+  nearby.value=null
+  resetView()
+  draw()
+  if(interact===true&&device)emit('open-device',device.id)
+}
+watch(()=>props.layout.version,()=>leaveWalk())
 const focus=ref(''),night=ref(false),full=ref(false),decor=ref(true),expanded=ref(false)
 let assets,cutaway,sky,sun
 function render(){
   if(!renderer||!camera||!host.value?.clientWidth)return
   cutaway?.(camera,controls.target)
   for(const {group,side} of curtains){
-    group.scale.y=wallScale(side,camera,controls.target,props.editable,full.value,focus.value)
+    group.scale.y=wallScale(side,camera,controls.target,props.editable,full.value||walking.value,focus.value)
   }
   renderer.render(scene,camera)
 }
@@ -34,6 +74,19 @@ const selectedName = computed(() => deviceOptions.value.find(d => d.id === selec
 let renderer, scene, camera, controls, model, observer
 const poses=useRobotMotion(props)
 const robotModels=new Map()
+const fans=[]
+let fanFrame
+function animateFans(time){
+  if(!fans.length)return
+  if(host.value?.clientWidth){
+    for(const {head,rotor,speed,swing} of fans){
+      rotor.rotation.z=time*.002*speed
+      if(swing)head.rotation.y=Math.sin(time*.0015)*.8
+    }
+    render()
+  }
+  fanFrame=requestAnimationFrame(animateFans)
+}
 watch(poses,positions=>{
   if(!renderer || !robotModels.size)return
   for(const [id,group] of robotModels){
@@ -61,6 +114,8 @@ function clearModel() {
   })
   scene.remove(model)
   robotModels.clear()
+  cancelAnimationFrame(fanFrame)
+  fans.length=0
   targets.length = 0
   editTargets.length = 0
   windowTargets.length = 0
@@ -103,6 +158,7 @@ function addFurniture(room, item, template, device, window) {
       markEditable(mesh,'furniture',item.id)
     }
     if(furnish(group,item,template,visual,window,assets,register,decor.value&&!props.editable,room)){
+      if(group.userData.fan)fans.push(group.userData.fan)
       if(template.icon==='curtain'&&window)curtains.push({group,side:window.side})
       return
     }
@@ -139,16 +195,22 @@ function draw() {
   if (entrance) openings.push(entrance)
   const windows=layoutWindows(layout,entrance)
   const windowsById=new Map(windows.map(window=>[window.id,window]))
-  const roomId=props.editable||!rooms.has(focus.value)?'':focus.value
+  const roomId=walking.value||props.editable||!rooms.has(focus.value)?'':focus.value
   scene.background.setHex(night.value?0x18283c:0xe9e6df)
   sky.intensity=night.value ? .62 : 2.1
   sun.intensity=night.value ? .48 : 2.05
   sun.color.setHex(night.value?0x93bdff:0xfff1de)
   if(assets){
     cutaway=buildInterior({layout,devices,model,assets,openings,windows,markEditable,windowTargets,
-      decor:decor.value,night:night.value,focus:roomId,full:full.value,editing:props.editable})
+      decor:decor.value,night:night.value,focus:roomId,full:full.value||walking.value,editing:props.editable})
   }else{
     drawBasic(layout,openings,windows)
+  }
+  if(walking.value){
+    for(const r of layout.rooms){
+      const roof=shape(model,new THREE.BoxGeometry(r.width,2,r.height),0xf9f4ec,r.x+r.width/2,133,r.y+r.height/2)
+      roof.castShadow=false
+    }
   }
   let lightCount=0
   for (const item of layout.furniture) {
@@ -167,6 +229,7 @@ function draw() {
     else addFurniture(rooms.get(item.roomId),item,catalog[item.type],device,
       item.type===curtainType?windowsById.get(item.windowId):null)
   }
+  if(fans.length)fanFrame=requestAnimationFrame(animateFans)
   render()
 }
 
@@ -262,7 +325,7 @@ function place(event){
 }
 
 function pick(event, robotOnly=false) {
-  if(props.editable||!renderer)return
+  if(walking.value||props.editable||!renderer)return
   const ray=screenRay(event,renderer.domElement.getBoundingClientRect())
   const hit=ray.intersectObjects(targets)[0]
   if (hit){
@@ -374,12 +437,17 @@ watch(()=>props.layout.rooms.map(r=>r.id).join(','),()=>{
 watch(()=>props.placing,placing=>{if(placing)orbitOnly.value=false})
 watch(() => JSON.stringify([props.layout,props.editable,props.selection,[...(props.overlapIds||[])].filter(id=>typeof id==='string'),home.value?.catalog,home.value?.devices.map(d=>[d.id,d.statusVersion,d.online]),
   Object.entries(home.value?.robots||{}).map(([id,job])=>[id,job.routeStale,job.status])]),draw)
-onBeforeUnmount(() => { window.removeEventListener('keydown',collapse);observer?.disconnect();clearModel();assets?.dispose();scene?.children.forEach(light=>light.shadow?.dispose());controls?.dispose();renderer?.dispose?.() })
+onBeforeUnmount(() => { stopWalk?.();window.removeEventListener('keydown',collapse);observer?.disconnect();clearModel();assets?.dispose();scene?.children.forEach(light=>light.shadow?.dispose());controls?.dispose();renderer?.dispose?.() })
 </script>
 
 <template>
   <div class="studio" :class="{expanded}">
-  <div class="studio-tools" v-if="!editable&&webgl">
+  <div v-if="walking" class="studio-tools">
+    <strong>{{currentRoom}}</strong><span>WASD 移动 · 拖动视角，点击锁定鼠标 · Esc 退出</span>
+    <button @click="leaveWalk()">退出漫游</button>
+  </div>
+  <div class="studio-tools" v-else-if="!editable&&webgl">
+    <button @click="enterWalk">第一人称</button>
     <select aria-label="三维房间特写" v-model="focus">
       <option value="">全屋视角</option>
       <option v-for="room in layout.rooms" :key="room.id" :value="room.id">{{room.name}}特写</option>
@@ -394,7 +462,8 @@ onBeforeUnmount(() => { window.removeEventListener('keydown',collapse);observer?
     @pointerup="$emit('pointer-up',$event)" @pointercancel="$emit('pointer-cancel',$event)"
     @lostpointercapture="$emit('pointer-cancel',$event)"
     @dragover="!orbitOnly&&$emit('drag-over',$event)" @drop="!orbitOnly&&$emit('drop',$event)" @click="editable?place($event):pick($event,true)" @dblclick="pick"></div>
-  <div class="view-tools">
+  <div v-if="walking" class="walk-info" role="status">{{nearby?'按 E 控制 · '+nearby.name:'靠近设备后按 E 打开控制面板'}}</div>
+  <div v-else class="view-tools">
     <span v-if="orbitOnly" role="status">拖动任意位置旋转视角</span>
     <span v-else>当前设备 · {{selectedName || '无'}}</span>
     <div class="view-actions">
@@ -405,6 +474,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown',collapse);observer?
   </div>
 </template>
 <style scoped>
+.walk-info{padding:10px;text-align:center;color:var(--accent);font-weight:600}
 .studio{min-width:0}
 .studio.expanded{position:fixed;inset:0;z-index:25;background:#fff;padding:14px;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
 .expanded .volume{height:100%}

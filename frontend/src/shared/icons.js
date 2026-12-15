@@ -1,4 +1,9 @@
 export const icons = {
+  tv:'M2 4h20v14H2z M8 21h8 M12 18v3 M6 13l4-4',
+  fan:'M14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M10 10Q5 1 13 2q6 1 0 8 M14 12q11 0 6 7-5 5-8-5 M10 13q-4 10-8 3-2-6 8-5',
+  purifier:'M6 2h12v20H6z M9 6h6 M9 12h6 M9 15h6 M9 18h6',
+  humidifier:'M4 13h16v8H4z M8 10C4 6 12 6 8 2 M15 10c-4-4 4-4 0-8',
+  socket:'M3 3h18v18H3z M9 8v3 M15 8v3 M12 14v2',
   home: 'm3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 21v-7h6v7',
   layout: 'M3 3h18v18H3z M11 3v18 M11 12h10',
   devices: 'M5 3h14v18H5z M8 7h8 M8 11h8 M8 16h3',

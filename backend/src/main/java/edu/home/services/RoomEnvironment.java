@@ -108,7 +108,7 @@ class RoomEnvironment {
 
     private void simulate(ObjectNode room,List<ObjectNode> devices,JsonNode catalog,double outdoor,boolean advance){
         double indoor=room.path("indoor").asDouble(), humidity=room.path("humidity").asDouble();
-        double targets=0,opening=0,artificial=0;
+        double targets=0,opening=0,artificial=0,moisture=0,airflow=0;
         int conditioners=0,curtains=0;
         boolean drying=false;
         for(var d:devices){
@@ -121,6 +121,7 @@ class RoomEnvironment {
             }
             if(!state.path("power").asBoolean())continue;
             if(icon.equals("light"))artificial+=120+3*state.path("brightness").asDouble();
+            if(icon.equals("humidifier"))moisture=Math.max(moisture,state.path("targetHumidity").asDouble());
             if(!icon.equals("cooling")||!state.has("targetTemp"))continue;
             String mode=state.path("mode").asText();
             double target=state.get("targetTemp").asDouble();
@@ -128,6 +129,7 @@ class RoomEnvironment {
             if(mode.equals("制冷")||mode.equals("除湿"))target=Math.min(indoor,target);
             else if(mode.equals("制热"))target=Math.max(indoor,target);
             else continue;
+            airflow+=switch(state.path("fan").asText()){case "低"->.09;case "高"->.2;default->.14;};
             targets+=target;
             conditioners++;
         }
@@ -135,9 +137,10 @@ class RoomEnvironment {
         int daylight=(int)Math.round(room.path("daylight").asDouble()*transmission);
         room.put("naturalLux",daylight).put("lux",Math.round(daylight+artificial));
         if(!advance)return;
-        double next=conditioners>0?approach(indoor,targets/conditioners,.14):approach(indoor,outdoor,.025);
+        double next=conditioners>0?approach(indoor,targets/conditioners,airflow/conditioners):approach(indoor,outdoor,.025);
         room.put("indoor",Math.max(-40,Math.min(60,next)));
         double floor=Math.min(50,room.path("automation").path("dryOff").asDouble(60));
+        if(!drying&&moisture>humidity)room.put("humidity",approach(humidity,moisture,.12));
         if(drying&&humidity>floor)room.put("humidity",approach(humidity,floor,.12));
     }
 

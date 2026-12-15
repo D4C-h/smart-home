@@ -1,6 +1,6 @@
 <script setup>
 import {computed,ref} from 'vue'
-import {home,controls,act,api,refresh,robotBusy,robotCommand,followScene,deviceStatus} from './shared/home.js'
+import {home,controls,act,api,refresh,robotBusy,robotCommand,followScene,deviceStatus,labels} from './shared/home.js'
 import {notify} from './shared/notices.js'
 import AppIcon from './shared/AppIcon.vue'
 defineProps({dirty:Boolean})
@@ -63,6 +63,15 @@ async function run(sceneId){
       </div>
       <template v-else>
         <p>{{deviceStatus(d).slice(1).join(' · ')}}</p>
+        <p v-if="d.capabilities.freezerTemp">冷藏 {{d.temperature??'—'}} °C · 冷冻 {{d.freezerActual??'—'}} °C</p>
+        <div v-for="k in ['speed','volume','channel','targetHumidity','freezerTemp'].filter(k=>d.capabilities[k])" :key="k" class="panel-actions">
+          <span>{{labels[k]}}</span>
+          <button v-for="step in [-1,1]" :key="step" :disabled="busy||d.state[k]+step<d.capabilities[k][0]||d.state[k]+step>d.capabilities[k][1]" @click="send([d],k,d.state[k]+step)">{{step>0?'+1':'−1'}}</button>
+        </div>
+        <div v-if="d.capabilities.level" class="panel-actions">
+          <button v-for="level in d.capabilities.level" :key="level" :disabled="busy" :class="{'primary-button':d.state.level===level}" @click="send([d],'level',level)">{{level}}</button>
+        </div>
+        <button v-if="d.capabilities.swing" :disabled="busy" @click="send([d],'swing',!d.state.swing)">{{d.state.swing?'停止':'开启'}}摇头</button>
         <div v-if="d.capabilities.targetTemp" class="panel-actions">
           <button v-for="n in [-1,1]" :key="n" :disabled="busy||d.state.targetTemp+n<d.capabilities.targetTemp[0]||d.state.targetTemp+n>d.capabilities.targetTemp[1]" @click="send([d],'targetTemp',d.state.targetTemp+n)">{{n>0?'+1':'−1'}} °C</button>
         </div>

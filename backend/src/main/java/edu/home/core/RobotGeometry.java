@@ -15,12 +15,18 @@ public final class RobotGeometry {
             && furniture(previous, catalog).equals(furniture(next, catalog));
     }
 
+    private static final Set<String> FLOOR_DEVICES=Set.of("smartTV","smartFan","airPurifier","humidifier","refrigerator");
+
+    public static boolean obstacle(String id,JsonNode template){
+        return FLOOR_DEVICES.contains(id)||template.path("category").asText().equals("家具");
+    }
+
     private static Set<List<Object>> furniture(JsonNode plan, JsonNode catalog) {
         Set<List<Object>> result = new HashSet<>();
         for (var item : plan.path("furniture")) {
             if(Robot.isRobot(item))continue;
             String type = item.path("type").asText();
-            if (!catalog.path(type).path("category").asText().equals("家具")) continue;
+            if (!obstacle(type,catalog.path(type))) continue;
             result.add(List.of(type, item.path("roomId").asText(), item.path("x").asDouble(),
                 item.path("y").asDouble(), item.path("angle").asDouble()));
         }

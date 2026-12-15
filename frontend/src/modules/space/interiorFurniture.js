@@ -123,6 +123,67 @@ export function furnish(group,item,template,device,window,assets,register,decor,
     }
     return true
   }
+  if(icon==='tv'){
+    box(w*.44,1.6,d*.84,dark,0,.8,0,.8)
+    box(4,10,3,dark,0,6,0,1)
+    box(w,40,2,0x151b21,0,29,0,.9)
+    const display=box(w-2,38,.3,on?0x4997bf:0x152334,0,29,1.14)
+    display.material.roughness=.18
+    if(on){
+      display.material.emissive.setHex(0x134d69)
+      const sun=add(new THREE.CircleGeometry(7,32),0xffd07b,14,34,1.4)
+      sun.material.emissive.setHex(0xc16c29)
+      for(const side of [-1,1]){
+        const hill=add(new THREE.SphereGeometry(1,24,14),side<0?0x2d6871:0x174962,side*w*.17,17,1.5+side*.22)
+        hill.scale.set(w*.30,7,.2)
+      }
+    }
+    return true
+  }
+  if(icon==='fan'){
+    disk(w*.42,2,linen,1)
+    disk(1.3,42,0x9ca8a7,22)
+    const head=new THREE.Group(),rotor=new THREE.Group()
+    head.position.y=44
+    group.add(head)
+    head.add(rotor)
+    for(let i=0;i<5;i++){
+      const blade=add(new THREE.SphereGeometry(1,12,8),on?0x55aaa4:0x9fafb3,0,0,0)
+      const angle=i*2*Math.PI/5
+      blade.position.set(5*Math.cos(angle),5*Math.sin(angle),0)
+      blade.rotation.z=angle+.32
+      blade.scale.set(4.8,2,.65)
+      rotor.add(blade)
+    }
+    for(const radius of [5,8,10])head.add(add(new THREE.TorusGeometry(radius,.35,6,36),linen,0,0,1.5))
+    for(let i=0;i<6;i++){
+      const bar=box(19,.35,.4,linen,0,0,1.6)
+      bar.rotation.z=i*Math.PI/6
+      head.add(bar)
+    }
+    head.add(add(new THREE.SphereGeometry(2.4,14,10),dark,0,0,1.4))
+    if(on)group.userData.fan={head,rotor,speed:state.speed||1,swing:state.swing}
+    return true
+  }
+  if(icon==='socket'){
+    box(w,3,d,linen,0,1.5,0,1.4)
+    for(const x of [-2,2])box(1,.25,3,dark,x,3,0)
+    box(3,.25,.75,dark,0,3,-3).material.emissive.setHex(on?0x1df68d:0x783c25)
+    return true
+  }
+  if(icon==='purifier'||icon==='humidifier'){
+    const tall=icon==='purifier',h=tall?32:21
+    disk(w*.48,h,linen,h/2)
+    disk(w*.4,1,dark,h)
+    disk(w*.29,1.3,on?0x39b6ae:dark,h+.25)
+    if(tall)for(let y=3;y<=16;y+=1.6)disk(w*.49,.55,0x849698,y)
+    else{
+      disk(w*.49,9,0x8bcbd9,9)
+      if(on)for(let i=0;i<4;i++)
+        add(new THREE.SphereGeometry(2+i*.55,10,8),0xd6f6ff,Math.sin(i*2),h+4+i*3,0,{transparent:true,opacity:.38-i*.08,depthWrite:false})
+    }
+    return true
+  }
   if(icon==='refrigerator'){
     box(w,88,d,0x85929a,0,44,0,2)
     for(const [y,height] of [[17,32],[61,54]]){

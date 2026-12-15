@@ -1,5 +1,6 @@
 <script setup>
 import {ref,nextTick,onMounted,onBeforeUnmount} from 'vue'
+import TimerPanel from './TimerPanel.vue'
 import Assistant from './Assistant.vue'
 import QuickHome from './QuickHome.vue'
 import {notices,toast,clearNotices} from './shared/notices.js'
@@ -20,7 +21,7 @@ const layoutDirty=ref(false)
 const toolPanel=ref(null)
 const toolBody=ref(null)
 const simple=ref(localStorage.getItem('home.mode')==='simple')
-const inbox=ref(false),chat=ref(false)
+const inbox=ref(false),chat=ref(false),timers=ref(false)
 function toggleMode(){
   simple.value=!simple.value
   localStorage.setItem('home.mode',simple.value?'simple':'advanced')
@@ -46,7 +47,7 @@ onMounted(async()=>{
 })
 onBeforeUnmount(()=>{active=false;clearTimeout(timer);window.removeEventListener('hashchange',syncPage)})
 function login(){act(async()=>{role.value=(await api('/session','POST',{username:username.value,password:password.value})).role;password.value='';await refresh()})}
-function logout(){act(async()=>{await api('/session','DELETE');role.value='';home.value=null;editingLayout.value=false;layoutDirty.value=false;chat.value=false;inbox.value=false})}
+function logout(){act(async()=>{await api('/session','DELETE');role.value='';home.value=null;editingLayout.value=false;layoutDirty.value=false;chat.value=false;inbox.value=false;timers.value=false})}
 function openRoom(id){
   roomId.value=id
   if(window.location.hash==='#/environment')syncPage(true)
@@ -66,8 +67,9 @@ function openDevice(id){
     </nav>
     <div v-if="role" class="actions panel-actions">
       <button class="preview-label" @click="toggleMode">{{simple?'高级':'简易'}}模式</button>
-      <button class="preview-label assistant" @click="chat=!chat;inbox=false">AI 管家</button>
-      <button class="preview-label" @click="inbox=!inbox;chat=false">通知 {{notices.filter(n=>!n.read).length}}</button>
+      <button class="preview-label" @click="timers=!timers;chat=false;inbox=false">定时任务</button>
+      <button class="preview-label assistant" @click="chat=!chat;inbox=false;timers=false">AI 管家</button>
+      <button class="preview-label" @click="inbox=!inbox;chat=false;timers=false">通知 {{notices.filter(n=>!n.read).length}}</button>
       <button class="preview-label" @click="logout">{{role==='admin'?'管理员':'家庭成员'}} · 退出</button>
     </div>
   </div></header>
@@ -77,6 +79,7 @@ function openDevice(id){
     <p v-if="!notices.length">暂无消息</p>
     <button v-for="n in notices" :key="n.id" class="notice" @click="n.read=true">{{n.read?'':'● '}}{{n.time}} · {{n.text}}</button>
   </aside>
+  <TimerPanel v-if="role&&home&&timers" @close="timers=false"/>
   <Assistant v-if="role&&home" :open="chat" @close="chat=false"/>
   <main id="main" class="workspace">
     <p v-if="error" role="alert" class="error">{{error}} <button @click="error=''">关闭</button></p>

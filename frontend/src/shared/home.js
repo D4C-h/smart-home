@@ -34,12 +34,12 @@ export const controls = computed(() => {
   return [...devices, ...robots]
 })
 export const robotBusy = ref(false)
-export async function robotCommand(id, action) {
+export async function robotCommand(id, action, roomIds=[]) {
   if (robotBusy.value) return
   robotBusy.value = true
   try {
     if (action === 'clear') await api('/robot/'+encodeURIComponent(id)+'/trail','DELETE')
-    else await api('/robot','POST',{allRooms:true,stop:action==='stop',dock:action==='dock',furnitureId:id})
+    else await api('/robot','POST',{...(roomIds.length?{roomIds}:{allRooms:true}),stop:action==='stop',dock:action==='dock',furnitureId:id})
     await refresh()
   } finally { robotBusy.value = false }
 }
@@ -86,9 +86,9 @@ export async function persist(plan) {
     return saved
   } finally { saving.value = false }
 }
-export const labels = {power:'电源', brightness:'亮度', colorTemp:'色温', targetTemp:'目标温度', mode:'模式', fan:'风速', opening:'开合度'}
+export const labels = {volume:'音量',channel:'频道',speed:'风速',swing:'摇头',level:'档位',targetHumidity:'目标湿度',freezerTemp:'冷冻温度',power:'电源', brightness:'亮度', colorTemp:'色温', targetTemp:'目标温度', mode:'模式', fan:'风速', opening:'开合度'}
 export function display(value) { return typeof value === 'boolean' ? value ? '开' : '关' : value }
-const stateUnits = {brightness:'%', colorTemp:' K', targetTemp:' °C', opening:'%'}
+const stateUnits = {freezerTemp:' °C',targetHumidity:'%',brightness:'%', colorTemp:' K', targetTemp:' °C', opening:'%'}
 export function deviceStatus(device) {
   return [device.online?'在线':'离线', ...Object.entries(device.state).map(([key,value]) =>
     `${labels[key] || key} ${display(value)}${stateUnits[key] || ''}`)]

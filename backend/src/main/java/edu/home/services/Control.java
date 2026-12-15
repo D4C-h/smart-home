@@ -32,10 +32,11 @@ class Control {
             if(d.isEmpty()||!type.equals(d.path("type").asText())){
                 if(!d.isEmpty())temperature.clearHistory(id);
                 d.put("id",id).put("online",true).put("fault","正常").put("statusVersion",1).put("updatedAt",now());
-                d.remove(List.of("temperature","temperatureSampledAt"));
+                d.remove(List.of("temperature","temperatureSampledAt","freezerActual"));
                 var values=d.putObject("state");
                 template.path("capabilities").fields().forEachRemaining(e->values.set(e.getKey(),e.getValue().get(0)));
                 if(Temperature.refrigerator(template)){
+                    if(allowed(template.path("capabilities").get("freezerTemp"),IntNode.valueOf(-18)))values.put("freezerTemp",-18);
                     if(allowed(template.path("capabilities").get("targetTemp"),IntNode.valueOf(4)))values.put("targetTemp",4);
                     if(allowed(template.path("capabilities").get("power"),BooleanNode.TRUE))values.put("power",true);
                 }
