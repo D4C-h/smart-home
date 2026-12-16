@@ -20,6 +20,13 @@ def check(model):
     admin=t.login('admin')
     m=t.login('member')
     install(admin)
+    state=t.call(m,'/workspace')
+    assert state['catalog']['cleaningRobot']['category']=='设备'
+    for cap,value in [('brightness',0),('power',True),('brightness',45),('power',False),('power',True)]:
+        light=t.call(m,'/devices/light-living/commands','POST',dict(requestId=uuid.uuid4().hex,capability=cap,value=value))
+        assert light['status']=='SUCCEEDED'
+        if cap=='power' and value:assert light['snapshot']['state']['brightness'] in (80,45)
+    assert light['snapshot']['state']['brightness']==45
     def command(kind,cap,value):
         out=t.call(m,'/devices/qa-'+kind+'/commands','POST',dict(requestId=uuid.uuid4().hex,capability=cap,value=value))
         assert out['status']=='SUCCEEDED' and out['snapshot']['state'][cap]==value
@@ -27,6 +34,10 @@ def check(model):
                  ('humidifier','targetHumidity',60),('airPurifier','level','睡眠'),('smartSocket','power',True),
                  ('refrigerator','targetTemp',6),('refrigerator','freezerTemp',-22)]:
         command(*args)
+    command('refrigerator','doorOpen',True)
+    assert t.call(m,'/devices/qa-refrigerator/state')['doorOpenedAt']>0
+    command('refrigerator','doorOpen',False)
+    assert 'doorOpenedAt' not in t.call(m,'/devices/qa-refrigerator/state')
     def ask(action):
         model.plan={'actions':[action],'confirm':False}
         return t.call(m,'/ai/chat','POST',dict(text='test'))
@@ -74,8 +85,25 @@ def check(model):
     assert not t.call(m,'/devices/qa-smartSocket/state')['state']['power']
     assert t.call(m,'/devices/qa-smartFan/state')['state']['power']
     fridge=t.call(m,'/devices/qa-refrigerator/state')
+    energy=t.call(m,'/workspace')['energy']
+    assert energy['devices']['qa-refrigerator']['wh']>0
+    assert abs(sum(d['wh'] for d in energy['devices'].values())-energy['wh'])<1e-6
+    print('PASS fridge door and metered estimates')
     assert fridge['freezerActual']!=fridge['temperature']
     print('PASS timer CRUD, permissions, daily cadence, AI scheduling, timeout, scene, two-zone cooling')
+    plan=t.call(admin,'/floorplan')
+    plan['rooms'].append(dict(id='tiny',name='储藏室',x=580,y=60,width=30,height=30))
+    plan['furniture']=[x for x in plan['furniture'] if x['type']!='cleaningRobot']
+    plan['furniture'].append(dict(type='cleaningRobot',id='qa-mini',roomId='tiny',x=15,y=15))
+    t.call(admin,'/floorplan','PUT',plan)
+    t.call(m,'/robot','POST',dict(furnitureId='qa-mini',roomIds=['tiny']))
+    for _ in range(24):
+        job=t.call(m,'/workspace')['robots']['qa-mini']
+        if job['status']=='已完成':break
+        time.sleep(.5)
+    assert job['status']=='已完成' and job['history'][0]['roomIds']==['tiny']
+    t.call(m,'/robot/qa-mini/trail','DELETE')
+    print('PASS cleaning history')
     return timer(dict(action,value=True),1)['id']
 
 if __name__=='__main__':
@@ -95,5 +123,7 @@ if __name__=='__main__':
             result=next(ti for ti in t.call(user,'/timers') if ti['id']==tid)
             assert result['status']=='SUCCEEDED' and not result['enabled']
             assert len(t.call(user,'/devices/qa-smartSocket/state-logs'))==3
+            state=t.call(user,'/workspace')
+            assert len(state['robots']['qa-mini']['history'])==1 and state['energy']['wh']>0
             print('PASS restart catch-up, no duplicate execution')
         model.shutdown()

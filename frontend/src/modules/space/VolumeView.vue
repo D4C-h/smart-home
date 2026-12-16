@@ -13,7 +13,7 @@ import { home, selected, controls as deviceOptions } from '../../shared/home.js'
 import { useRobotMotion } from './robotMotion.js'
 import { robotType } from './floorPlan.js'
 import {floorLevel,furnitureParts} from './furnitureModel.js'
-import { doorOpening, entranceOpening, layoutWindows, exteriorWalls, wallPieces } from './doors.js'
+import { layoutDoors, entranceOpening, layoutWindows, exteriorWalls, wallPieces } from './doors.js'
 import { curtainAnchor, curtainType } from './curtains.js'
 
 const props = defineProps({layout:{type:Object,required:true},editable:Boolean,placing:Boolean,placingCurtain:Boolean,selection:Object,overlapIds:Set})
@@ -21,6 +21,15 @@ const emit = defineEmits(['open-device','select-robot','move','pointer-move','po
 const host = ref(null)
 const webgl=ref(false)
 const walking=ref(false),nearby=ref(null),currentRoom=ref('')
+import LiveDevices from '../devices/LiveDevices.vue'
+const panel=ref(false)
+function interact(){
+  if(panel.value){panel.value=false;return false}
+  if(!nearby.value)return false
+  selected.value=nearby.value.id
+  panel.value=true
+  return true
+}
 let stopWalk
 function enterWalk(){
   const map=walkMap(props.layout,home.value.catalog),point=map.spawn(focus.value)
@@ -29,7 +38,7 @@ function enterWalk(){
   walking.value=true
   expanded.value=true
   draw()
-  stopWalk=startWalk({camera,host:host.value,origin,map,point,leave:leaveWalk,frame(pos,room,paint=true){
+  stopWalk=startWalk({camera,host:host.value,origin,map,point,leave:leaveWalk,interact,paused:()=>panel.value,frame(pos,room,paint=true){
     currentRoom.value=room?.name
     let best=70,device=null
     for(const item of props.layout.furniture){
@@ -45,9 +54,9 @@ function enterWalk(){
     if(paint)render()
   }})
 }
-function leaveWalk(interact=false){
+function leaveWalk(){
   if(!walking.value)return
-  const device=nearby.value
+  panel.value=false
   stopWalk?.()
   stopWalk=null
   walking.value=expanded.value=false
@@ -55,7 +64,6 @@ function leaveWalk(interact=false){
   nearby.value=null
   resetView()
   draw()
-  if(interact===true&&device)emit('open-device',device.id)
 }
 watch(()=>props.layout.version,()=>leaveWalk())
 const focus=ref(''),night=ref(false),full=ref(false),decor=ref(true),expanded=ref(false)
@@ -68,7 +76,7 @@ function render(){
   }
   renderer.render(scene,camera)
 }
-function collapse(event){if(event.key==='Escape')expanded.value=false}
+function collapse(event){if(!walking.value&&event.key==='Escape')expanded.value=false}
 const orbitOnly = ref(false)
 const selectedName = computed(() => deviceOptions.value.find(d => d.id === selected.value)?.name)
 let renderer, scene, camera, controls, model, observer
@@ -190,7 +198,7 @@ function draw() {
   const {catalog,devices} = home.value
   const {layout} = props
   const rooms = new Map(layout.rooms.map(room => [room.id,room]))
-  const openings = (layout.doors || []).map(door => doorOpening(door,layout.rooms)).filter(Boolean)
+  const openings = layoutDoors(layout)
   const entrance=entranceOpening(layout.entrance,layout.rooms)
   if (entrance) openings.push(entrance)
   const windows=layoutWindows(layout,entrance)
@@ -462,7 +470,11 @@ onBeforeUnmount(() => { stopWalk?.();window.removeEventListener('keydown',collap
     @pointerup="$emit('pointer-up',$event)" @pointercancel="$emit('pointer-cancel',$event)"
     @lostpointercapture="$emit('pointer-cancel',$event)"
     @dragover="!orbitOnly&&$emit('drag-over',$event)" @drop="!orbitOnly&&$emit('drop',$event)" @click="editable?place($event):pick($event,true)" @dblclick="pick"></div>
-  <div v-if="walking" class="walk-info" role="status">{{nearby?'按 E 控制 · '+nearby.name:'靠近设备后按 E 打开控制面板'}}</div>
+  <aside v-if="panel" class="walk-panel" @keydown.stop.esc="panel=false">
+    <button class="resume" @click="panel=false">继续漫游 · Esc</button>
+    <LiveDevices inline/>
+  </aside>
+  <div v-if="walking" class="walk-info" role="status">{{panel?'设备控制中':nearby?'按 E 控制 · '+nearby.name:'靠近设备后按 E 打开控制面板'}}</div>
   <div v-else class="view-tools">
     <span v-if="orbitOnly" role="status">拖动任意位置旋转视角</span>
     <span v-else>当前设备 · {{selectedName || '无'}}</span>
@@ -474,6 +486,8 @@ onBeforeUnmount(() => { stopWalk?.();window.removeEventListener('keydown',collap
   </div>
 </template>
 <style scoped>
+.walk-panel{position:absolute;right:20px;top:64px;bottom:55px;width:min(380px,90vw);overflow:auto;background:white;border-radius:16px;box-shadow:0 12px 42px #11273540;z-index:2}
+.resume{position:sticky;top:0;width:100%;padding:12px;background:var(--accent);color:white;z-index:1}
 .walk-info{padding:10px;text-align:center;color:var(--accent);font-weight:600}
 .studio{min-width:0}
 .studio.expanded{position:fixed;inset:0;z-index:25;background:#fff;padding:14px;display:grid;grid-template-rows:auto minmax(0,1fr) auto}

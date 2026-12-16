@@ -186,6 +186,7 @@ export function furnish(group,item,template,device,window,assets,register,decor,
   }
   if(icon==='refrigerator'){
     box(w,88,d,0x85929a,0,44,0,2)
+    const start=group.children.length
     for(const [y,height] of [[17,32],[61,54]]){
       const door=box(w-.5,height,4,0xd3dadb,0,y,d/2-1,1.6)
       door.material.metalness=.38
@@ -194,6 +195,17 @@ export function furnish(group,item,template,device,window,assets,register,decor,
     }
     box(9,12,.6,dark,5,66,d/2+1.1,.3)
     for(let i=0;i<2;i++)box(5-i,1,.4,on?0x8ef0eb:0x858585,5,68-i*3,d/2+1.6)
+    if(state.doorOpen){
+      const hinge=new THREE.Group()
+      hinge.position.set(w/2,0,d/2)
+      const panels=group.children.slice(start)
+      group.add(hinge)
+      for(const panel of panels){panel.position.sub(hinge.position);hinge.add(panel)}
+      hinge.rotation.y=1.48
+      box(w-4,83,1,on?0xc2e8ef:0x829198,0,44,d/2+.5)
+      for(const y of [6,21,34,51,68,85])box(w-3,1.3,4,0xffffff,0,y,d/2+1.5)
+      for(const [x,y,tint] of [[-8,57,0xffac54],[0,57,0x82bb84],[7,40,0xffd98e]])box(5,10,4,tint,x,y,d/2+2,1)
+    }
     return true
   }
   if(icon==='vacuum'){

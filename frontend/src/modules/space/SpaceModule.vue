@@ -18,7 +18,7 @@ import {
   fitViewport, fitsCoordinates, fromMeters, furnitureCatalog, locateFurniture,
   metersLabel, minimumRoomSize, overlappingFurniture, robotType, roomFits, roomSize, snap, toMeters,
 } from './floorPlan.js'
-import { attachRoom, doorAt, doorOpening, entranceAt, entranceOpening, layoutWindows, nearestWallPoint, roomGroups, windowAt, windowOpening } from './doors.js'
+import { attachRoom, overlapOpenings, layoutDoors, doorAt, doorOpening, entranceAt, entranceOpening, layoutWindows, nearestWallPoint, roomGroups, windowAt, windowOpening } from './doors.js'
 import { curtainBinding, curtainType, nearestCurtainWindow, syncCurtains } from './curtains.js'
 
 defineProps({viewedRoom:String})
@@ -121,7 +121,7 @@ watch([selectedRoom,selectedWall],([room,wall]) => {
   dimensions.value = room ? {width:toMeters(room.width),height:toMeters(room.height)}
     : wall ? {length:toMeters(wallDistance(wall)),thickness:toMeters(wall.thickness??4)} : {}
 })
-const openings = computed(() => (layout.value.doors || []).map(door => doorOpening(door,layout.value.rooms)).filter(Boolean))
+const openings = computed(() => layoutDoors(layout.value))
 const entrance = computed(() => entranceOpening(layout.value.entrance,layout.value.rooms))
 const windows = computed(() => layoutWindows(layout.value,entrance.value))
 const windowRecords=computed(()=>layout.value.windows || windows.value.map(opening=>openingData('window',opening,opening.id)))
@@ -556,10 +556,24 @@ function openingAt(kind,point,id) {
   return windowAt(point,rooms,span,blocked)
 }
 
+function resizeWindow(event){
+  const input=event.target, old=selectedWindow.value
+  if(!old||saving.value)return
+  const candidate={...old,width:Math.round(input.valueAsNumber*5000)/100}
+  const opening=windowOpening(candidate,layout.value.rooms)
+  if(!input.checkValidity()||!opening||allOpenings.value.some(o=>o.id!==old.id&&overlapOpenings(o,opening))){
+    input.value=toMeters(old.width)
+    notice.value='窗宽需为 0.4 至 3.6 米，不能超出外墙或重叠'
+    return
+  }
+  layout.value.windows=windowRecords.value.map(w=>w.id===old.id?candidate:w)
+  commit('窗宽已调整')
+}
+
 function openingData(kind,opening,id) {
   if(kind==='door'){
     const {roomA,roomB,x,y}=opening
-    return {id,roomA,roomB,x,y}
+    return {id,roomA,roomB,x,y,width:opening.width}
   }
   const {roomId,side,offset}=opening
   return kind==='entrance'?{roomId,side,offset}:{id,roomId,side,offset,width:opening.width}
@@ -643,7 +657,7 @@ function finishClick(event) {
     const {roomA,roomB,x,y}=door
     const id=crypto.randomUUID()
     layout.value.doors ||= []
-    layout.value.doors.push({id,roomA,roomB,x,y})
+    layout.value.doors.push({id,roomA,roomB,x,y,width:door.width})
     cancelEditing()
     selection.value={kind:'door',id}
     commit('门已添加')
@@ -982,12 +996,14 @@ function deleteOpening(event) {
         </template>
         <span v-else-if="selectedDoor">{{ roomsById.get(selectedDoor.roomA)?.name }} ↔ {{ roomsById.get(selectedDoor.roomB)?.name }}</span>
         <span v-else-if="selectedEntrance">入户门 · {{ roomsById.get(selectedEntrance.roomId)?.name }}外墙</span>
-        <span v-else-if="selectedWindow">窗户 · {{roomsById.get(selectedWindow.roomId)?.name}}外墙</span>
+        <label class="room-name" v-else-if="selectedWindow">窗宽（m）
+          <input :key="selectedWindow.id" type="number" required min="0.4" max="3.6" step="any" :disabled="saving"
+            :value="toMeters(selectedWindow.width)" @change="resizeWindow" @keydown.enter.prevent="$event.target.blur()">
+        </label>
         <button type="button" :disabled="saving" @click="removeSelected">{{ selectedRoom ? '移除房间' : selectedDoor ? '移除房门' : selectedEntrance ? '移除入户门' : selectedWindow ? '移除窗户' : selectedWall ? '移除墙体' : '移除家具' }}</button>
         <button type="button" class="selection-done" @click="cancelEditing">完成</button>
       </div>
       <div class="plan-footer">
-        <span>已保存版本 {{savedLayout.version}}</span>
         <span class="plan-legend">
           <span v-if="windows.length"><i class="legend-window"></i>窗户</span>
           <span v-if="entrance"><i class="legend-entrance"></i>入户门</span>
@@ -999,9 +1015,9 @@ function deleteOpening(event) {
 </template>
 
 <style scoped>
-.space-module { display: grid; grid-template-columns: minmax(180px, 218px) minmax(0, 1fr); gap: 16px; min-width: 0; }
-.catalog { display:flex; flex-direction:column; min-height:0; padding: 18px; }
-.catalog h2 { margin-bottom: 4px; }
+.space-module { display: grid; grid-template-columns: minmax(178px, 201px) minmax(0, 1fr); gap: 14px; min-width: 0; }
+.catalog { display:flex; flex-direction:column; min-height:0; padding: 16px; }
+.catalog h2 { margin-bottom: 14px; }
 .catalog-help { color: var(--muted); font-size: 11px; margin-bottom: 10px; }
 .room-tool, .template-row {
   width: 100%;
@@ -1072,7 +1088,7 @@ function deleteOpening(event) {
   user-select: none;
   border: 1px solid #e6e9e0;
   border-radius: 10px;
-  background: radial-gradient(circle, #bfcbbd 1px, transparent 1.1px) 0 0 / 15px 15px, #f3f5ee;
+  background: radial-gradient(circle, #d5d4cb .8px, transparent 1px) 0 0 / 18px 18px, #faf9f6;
 }
 .plan-frame { width: min(100%, 900px); aspect-ratio: 760 / 425; position: relative; }
 .plan-legend {display:flex;gap:12px;flex-wrap:wrap;}
@@ -1127,4 +1143,15 @@ function deleteOpening(event) {
   .plan-stage { min-height: 190px; }
   .map-pin { width: 23px; height: 23px; font-size: 12px; }
 }
+
+.catalog .tile-icon{background:#f3f3ef;color:#464d46;border-radius:6px}
+.catalog .search-field{background:#fafaf8;border-radius:6px}
+.catalog .filters{display:grid;grid-template-columns:repeat(3,1fr);background:#f4f4f0;padding:3px;border-radius:6px}
+.filters button[aria-pressed=true]{background:white;color:#282d28;box-shadow:0 1px 3px #3029101c;border-radius:4px}
+.floorplan .primary-actions button{background:white;color:#343a33;border-radius:6px;font-size:13px;padding:8px 12px}
+.floorplan .primary-actions .save-layout-button{background:var(--accent);color:white}
+.floorplan .primary-actions button:not(:disabled):hover{background:var(--tint);color:var(--accent)}
+.floorplan .plan-stage{border-radius:6px;margin:6px 0 12px}
+.floorplan .plan-warning{background:#fcf6ec;border-left:2px solid #bc9159;border-radius:2px}
+@media(min-width:1101px){.floorplan{min-height:calc(100dvh - 112px)}}
 </style>

@@ -17,7 +17,7 @@
   "sink": {"name":"洗手台","category":"家具","icon":"sink","detail":"卫浴 · 58 × 48 cm","width":29,"height":24,"capabilities":{}},
   "bathtub": {"name":"独立浴缸","category":"家具","icon":"bath","detail":"卫浴 · 148 × 70 cm","width":74,"height":35,"capabilities":{}},
   "laundryCabinet": {"name":"洗衣收纳柜","category":"家具","icon":"wardrobe","detail":"阳台 · 60 × 46 cm","width":30,"height":23,"capabilities":{}},
-  "refrigerator": {"name":"智能冰箱","category":"设备","icon":"refrigerator","detail":"双温区 · 70 × 68 cm","width":35,"height":34,"capabilities":{"power":[false,true],"targetTemp":[2,8],"freezerTemp":[-24,-12]}},
+  "refrigerator": {"name":"智能冰箱","category":"设备","icon":"refrigerator","detail":"双温区 · 70 × 68 cm","width":35,"height":34,"capabilities":{"power":[false,true],"targetTemp":[2,8],"freezerTemp":[-24,-12],"doorOpen":[false,true]}},
   "smartTV": {"name":"智能电视","category":"设备","icon":"tv","width":74,"height":16,"detail":"148 × 32 cm","capabilities":{"power":[false,true],"volume":[0,100],"channel":[1,999]}},
   "smartFan": {"name":"智能风扇","category":"设备","icon":"fan","width":22,"height":22,"detail":"44 × 44 cm","capabilities":{"power":[false,true],"speed":[1,5],"swing":[false,true]}},
   "airPurifier": {"name":"空气净化器","category":"设备","icon":"purifier","width":22,"height":21,"detail":"44 × 42 cm","capabilities":{"power":[false,true],"level":["自动","睡眠","低","中","高"]}},

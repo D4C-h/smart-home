@@ -1,4 +1,10 @@
 export const icons = {
+  clock:'M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18 M12 7v5l3 2',
+  bell:'M4 17h16l-2-4V9a6 6 0 0 0-12 0v4z M10 20q2 3 4 0',
+  voice:'M3 10v4 M7 6v12 M12 3v18 M17 7v10 M21 10v4',
+  away:'M12 4H4v16h8 M9 12h12m-5-5 5 5-5 5',
+  mark:'M2 21V9L12 2l10 7v12h-7V10l-6 4v7Z',
+  grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   tv:'M2 4h20v14H2z M8 21h8 M12 18v3 M6 13l4-4',
   fan:'M14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M10 10Q5 1 13 2q6 1 0 8 M14 12q11 0 6 7-5 5-8-5 M10 13q-4 10-8 3-2-6 8-5',
   purifier:'M6 2h12v20H6z M9 6h6 M9 12h6 M9 15h6 M9 18h6',

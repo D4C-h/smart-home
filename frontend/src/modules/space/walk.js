@@ -1,4 +1,4 @@
-import {doorOpening,wallPieces} from './doors.js'
+import {layoutDoors,wallPieces} from './doors.js'
 
 const radius=9
 function distance(x,z,w){
@@ -11,7 +11,7 @@ export function walkMap(plan,catalog){
     {x1:x,y1:y,x2:x+w,y2:y},{x1:x,y1:y+h,x2:x+w,y2:y+h},
     {x1:x,y1:y,x2:x,y2:y+h},{x1:x+w,y1:y,x2:x+w,y2:y+h}
   ])
-  const doors=(plan.doors||[]).map(d=>doorOpening(d,plan.rooms)).filter(Boolean)
+  const doors=layoutDoors(plan)
   const walls=wallPieces([...borders,...(plan.walls||[])],doors)
   const roomAt=(x,z)=>plan.rooms.find(r=>x>=r.x&&x<=r.x+r.width&&z>=r.y&&z<=r.y+r.height)
   const blocks=plan.furniture.flatMap(i=>{
@@ -40,7 +40,7 @@ export function walkMap(plan,catalog){
   return {roomAt,free,spawn}
 }
 
-export function startWalk({camera,host,origin,map,point,frame,leave}){
+export function startWalk({camera,host,origin,map,point,frame,leave,paused,interact}){
   const room=map.roomAt(point.x,point.z)
   const dx=point.x-room.x-room.width/2,dz=point.z-room.y-room.height/2
   let yaw=dx||dz?Math.atan2(dx,dz):Math.PI/2
@@ -48,8 +48,16 @@ export function startWalk({camera,host,origin,map,point,frame,leave}){
   const keys=new Set(),events=new AbortController()
   function listen(el,name,fn){el.addEventListener(name,fn,{signal:events.signal})}
   listen(window,'keydown',e=>{
+    if(paused()){
+      if(e.code==='Escape'){e.preventDefault();interact()}
+      return
+    }
     if(e.code==='Escape')leave()
-    else if(e.code==='KeyE'&&!e.repeat)leave(true)
+    else if(e.code==='KeyE'&&!e.repeat&&interact()){
+      keys.clear()
+      locked=false
+      if(document.pointerLockElement===host)document.exitPointerLock()
+    }
     else if(['KeyW','KeyA','KeyS','KeyD'].includes(e.code)){keys.add(e.code);e.preventDefault()}
   })
   listen(window,'keyup',e=>keys.delete(e.code))
@@ -59,12 +67,12 @@ export function startWalk({camera,host,origin,map,point,frame,leave}){
     else if(locked)leave()
   })
   listen(host,'mousemove',e=>{
-    if(!locked&&!e.buttons)return
+    if(paused()||(!locked&&!e.buttons))return
     dirty=true
     yaw-=e.movementX*.003
     pitch=Math.max(-1.35,Math.min(1.35,pitch-e.movementY*.003))
   })
-  listen(host,'click',()=>host.requestPointerLock?.()?.catch(()=>{}))
+  listen(host,'click',()=>!paused()&&host.requestPointerLock?.()?.catch(()=>{}))
   camera.fov=72
   camera.updateProjectionMatrix()
   function step(now){

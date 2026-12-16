@@ -35,7 +35,7 @@ class Temperature {
             double updated=ambient;
             if(fridge){
                 double measured=device.path("temperature").asDouble(ambient);
-                boolean on=state.path("power").asBoolean();
+                boolean on=state.path("power").asBoolean()&&!state.path("doorOpen").asBoolean();
                 if(state.has("freezerTemp")){
                     double frozen=device.path("freezerActual").asDouble(ambient);
                     double goal=on?Math.min(ambient,state.path("freezerTemp").asDouble()):ambient;

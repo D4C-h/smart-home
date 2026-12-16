@@ -172,7 +172,7 @@ function deleteType() {
         <div class="inventory-item-heading">
           <div class="inventory-item-name">
             <strong>{{item.name||home.catalog[item.type].name}}</strong>
-            <p>{{roomNames[item.roomId]}} · 坐标 {{item.x}}, {{item.y}}</p>
+            <p>{{roomNames[item.roomId]}} · {{!item.name||home.catalog[item.type].name===item.name?home.catalog[item.type].category:home.catalog[item.type].name}}</p>
           </div>
           <button v-if="deviceMap[item.id] || item.type===robotType" :aria-label="'控制 '+(item.name||home.catalog[item.type].name)" @click="emit('open-device',item.id)">控制</button>
         </div>
@@ -199,4 +199,6 @@ label.inventory-search input {padding-left:34px;}
 .inventory-item-name {min-width:0;overflow-wrap:anywhere;}
 .inventory-item-name strong {font-size:14px;}
 .device-status {display:flex;flex-wrap:wrap;gap:4px 12px;color:var(--accent);font-size:12px;}
+.inventory-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.inventory-actions button{min-width:0}
 </style>

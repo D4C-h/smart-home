@@ -21,6 +21,12 @@ class Control {
         for(var option:range)if(option.equals(value))return true;
         return false;
     }
+    static boolean restoreLight(ObjectNode d){
+        if(!"light".equals(d.path("type").asText())||d.path("state").path("brightness").asDouble(-1)!=0
+            ||!allowed(d.path("capabilities").get("brightness"),IntNode.valueOf(80)))return false;
+        ((ObjectNode)d.get("state")).put("brightness",80);
+        return true;
+    }
     void sync(ObjectNode layout){
         Set<String> ids=new HashSet<>();
         for(var item:layout.path("furniture")){
@@ -32,9 +38,10 @@ class Control {
             if(d.isEmpty()||!type.equals(d.path("type").asText())){
                 if(!d.isEmpty())temperature.clearHistory(id);
                 d.put("id",id).put("online",true).put("fault","正常").put("statusVersion",1).put("updatedAt",now());
-                d.remove(List.of("temperature","temperatureSampledAt","freezerActual"));
+                d.remove(List.of("temperature","temperatureSampledAt","freezerActual","doorOpenedAt"));
                 var values=d.putObject("state");
                 template.path("capabilities").fields().forEachRemaining(e->values.set(e.getKey(),e.getValue().get(0)));
+                if("light".equals(type)&&allowed(template.path("capabilities").get("brightness"),IntNode.valueOf(80)))values.put("brightness",80);
                 if(Temperature.refrigerator(template)){
                     if(allowed(template.path("capabilities").get("freezerTemp"),IntNode.valueOf(-18)))values.put("freezerTemp",-18);
                     if(allowed(template.path("capabilities").get("targetTemp"),IntNode.valueOf(4)))values.put("targetTemp",4);
@@ -70,7 +77,12 @@ class Control {
         var out=r.object().put("requestId",request).put("commandId",UUID.randomUUID().toString()).put("deviceId",device).put("status",status).put("time",now());
         out.set("input",input);
         if(status.equals("SUCCEEDED")){
+            if("doorOpen".equals(cap)&&!input.get("value").equals(d.path("state").get(cap))){
+                if(input.get("value").asBoolean())d.put("doorOpenedAt",now());
+                else d.remove("doorOpenedAt");
+            }
             ((ObjectNode)d.get("state")).set(cap,input.get("value"));
+            if("power".equals(cap)&&input.path("value").asBoolean())restoreLight(d);
             d.put("statusVersion",d.path("statusVersion").asLong()+1).put("updatedAt",now());
             if(manual)d.put("manualUntil",now()+300000);
             if(!user.equals("auto"))d.remove(List.of("autoDry","automationNote"));

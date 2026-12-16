@@ -10,7 +10,7 @@ const models={
   tvConsole:['modern_wooden_cabinet',25], shoeCabinet:['modern_wooden_cabinet',42],
   vase:['ceramic_vase_03',13], pendant:['modern_ceiling_lamp_01',32]
 }
-const root=import.meta.env.BASE_URL+'interior/'
+const root=(import.meta.env?.BASE_URL||'/')+'interior/'
 
 function release(source){
   source.traverse(mesh=>{

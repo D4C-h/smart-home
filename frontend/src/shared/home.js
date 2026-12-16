@@ -86,7 +86,7 @@ export async function persist(plan) {
     return saved
   } finally { saving.value = false }
 }
-export const labels = {volume:'音量',channel:'频道',speed:'风速',swing:'摇头',level:'档位',targetHumidity:'目标湿度',freezerTemp:'冷冻温度',power:'电源', brightness:'亮度', colorTemp:'色温', targetTemp:'目标温度', mode:'模式', fan:'风速', opening:'开合度'}
+export const labels = {doorOpen:'冰箱门',volume:'音量',channel:'频道',speed:'风速',swing:'摇头',level:'档位',targetHumidity:'目标湿度',freezerTemp:'冷冻温度',power:'电源', brightness:'亮度', colorTemp:'色温', targetTemp:'目标温度', mode:'模式', fan:'风速', opening:'开合度'}
 export function display(value) { return typeof value === 'boolean' ? value ? '开' : '关' : value }
 const stateUnits = {freezerTemp:' °C',targetHumidity:'%',brightness:'%', colorTemp:' K', targetTemp:' °C', opening:'%'}
 export function deviceStatus(device) {

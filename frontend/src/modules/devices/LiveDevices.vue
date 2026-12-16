@@ -4,7 +4,7 @@ import {home,role,selected,api,act,refresh,labels,display,controls,robotBusy,rob
 import { robotLabel, canResume } from '../space/robotMotion.js'
 import {notify} from '../../shared/notices.js'
 import TemperatureTrend from './TemperatureTrend.vue'
-defineProps({layoutDirty:Boolean})
+defineProps({layoutDirty:Boolean,inline:Boolean})
 const current=computed(()=>controls.value.find(v=>v.id===selected.value))
 const robot=computed(()=>current.value?.isRobot ? home.value.robots?.[selected.value] || {} : null)
 const cleaning=computed(()=>robot.value?.status==='清扫中')
@@ -55,15 +55,15 @@ async function command(k){
 async function simulate(mode){await act(async()=>{await api('/devices/'+selected.value+'/simulator','PUT',{online:mode!=='离线',fault:mode==='离线'?'正常':mode});await refresh()})}
 </script>
 <template>
-  <section id="devices" class="panel live device-panel">
-    <h2>设备控制</h2>
+  <section :id="inline?'walk-devices':'devices'" class="panel live device-panel">
+    <h2>{{inline?current?.name:"设备控制"}}</h2>
     <p v-if="!current" class="panel-empty">从家具库添加一台设备即可开始控制。</p>
     <template v-else>
-      <label>选择设备<select v-model="selected">
+      <label v-if="!inline">选择设备<select v-model="selected">
         <option v-for="v in controls" :key="v.id" :value="v.id">{{home.layout.rooms.find(r=>r.id===v.roomId)?.name}} · {{v.name}}</option>
       </select></label>
       <p v-if="home.activeScene?.devices?.[selected]" class="device-receipt">
-        {{home.activeScene.name}} · {{home.activeScene.devices[selected]==='smart'?'智能调节':'场景接管，自动规则已暂停'}}
+        {{home.activeScene.name}} · {{current.manualUntil>home.serverTime && current.manualUntil-300000>home.activeRun?.startedAt?'手动优先':home.activeScene.devices[selected]==='smart'?'智能调节':'场景接管，自动规则已暂停'}}
       </p>
       <template v-if="robot">
         <div class="device-meta">
@@ -94,21 +94,28 @@ async function simulate(mode){await act(async()=>{await api('/devices/'+selected
         <p v-if="layoutDirty && !cleaning" class="device-receipt">请先保存或放弃布局修改，再启动清扫。</p>
         <p v-else-if="robot.reason" class="device-receipt">{{robot.reason}}</p>
         <p v-else-if="robot.trailCleared && !robot.routeStale" class="device-receipt" role="status">轨迹已清除</p>
+        <details v-if="robot.history?.length">
+          <summary>清扫记录 · 最近 {{robot.history.length}} 次</summary>
+          <p v-for="h in [...robot.history].reverse()" :key="h.finishedAt">
+            {{new Date(h.finishedAt).toLocaleString()}} · {{h.roomIds?.map(id=>home.layout.rooms.find(r=>r.id===id)?.name||id).join('、')||'全屋'}}
+            · 用时 {{Math.ceil((h.finishedAt-h.startedAt)/1000)}} 秒
+          </p>
+        </details>
       </template>
       <template v-else>
       <div class="device-meta">
         <span><i class="status-dot" :class="{offline:!d.online}" aria-hidden="true"></i>{{d.online?'在线':'离线'}}</span>
         <p>最近确认 {{new Date(d.updatedAt).toLocaleTimeString()}}</p>
       </div>
-      <p v-if="d.capabilities.freezerTemp" class="device-receipt">冷藏 {{d.temperature??'采样中'}} °C · 冷冻 {{d.freezerActual??'采样中'}} °C</p>
+      <p v-if="d.capabilities.freezerTemp" class="device-receipt"><strong v-if="d.doorOpenedAt">已开门 {{Math.floor((home.serverTime-d.doorOpenedAt)/1000)}} 秒 · </strong>冷藏 {{d.temperature??'采样中'}} °C · 冷冻 {{d.freezerActual??'采样中'}} °C</p>
       <div v-if="d.type==='light'&&d.capabilities.brightness&&d.capabilities.colorTemp" class="panel-actions">
         <button v-for="[name,b,c] in presets" :key="name" :disabled="pending" @click="preset(b,c)">{{name}}</button>
       </div>
       <div class="device-settings" aria-label="设备参数">
         <div v-for="(range,k) in d.capabilities" :key="k" class="device-setting">
-          <label :for="'device-setting-'+k">{{k==='targetTemp'&&d.capabilities.freezerTemp?'冷藏温度':labels[k]||k}}<strong>当前 {{display(d.state[k])}}</strong></label>
-          <input v-if="typeof range[0]==='number'" :id="'device-setting-'+k" type="number" step="any" :min="range[0]" :max="range[1]" v-model.number="values[k]">
-          <select v-else :id="'device-setting-'+k" v-model="values[k]"><option v-for="v in range" :key="v" :value="v">{{display(v)}}</option></select>
+          <label :for="(inline?'walk-setting-':'device-setting-')+k">{{k==='targetTemp'&&d.capabilities.freezerTemp?'冷藏温度':labels[k]||k}}<strong>当前 {{display(d.state[k])}}</strong></label>
+          <input v-if="typeof range[0]==='number'" :id="(inline?'walk-setting-':'device-setting-')+k" type="number" step="any" :min="range[0]" :max="range[1]" v-model.number="values[k]">
+          <select v-else :id="(inline?'walk-setting-':'device-setting-')+k" v-model="values[k]"><option v-for="v in range" :key="v" :value="v">{{display(v)}}</option></select>
           <button :disabled="pending" :aria-label="'下发 '+(labels[k]||k)" @click="command(k)">下发</button>
         </div>
       </div>

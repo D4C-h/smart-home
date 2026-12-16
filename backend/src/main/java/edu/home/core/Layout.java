@@ -43,7 +43,7 @@ public class Layout {
             require(opening!=null,"门必须放在两个相邻房间的共用墙上");
             for(var other:openings)require(opening.edge().vertical()!=other.edge().vertical()
                 ||!Doorways.same(opening.edge().fixed(),other.edge().fixed())
-                ||Math.abs(opening.center()-other.center())>=Doorways.WIDTH,"门口不能重叠");
+                ||Math.abs(opening.center()-other.center())>=(opening.width()+other.width())/2,"门口不能重叠");
             openings.add(opening);
         }
         if(plan.has("entrance")){

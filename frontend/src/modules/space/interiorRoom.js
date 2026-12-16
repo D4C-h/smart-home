@@ -141,9 +141,11 @@ export function buildInterior({layout,devices,model,assets,openings,windows,mark
     const g=section(door)
     const threshold=box(g,0,.4,0,w,.7,8,0xb6916a,false)
     markEditable(threshold,door.entrance?'entrance':'door',door.entrance?'entrance':door.id)
-    for(const x of [-1,1])box(g,x*(w/2-1),52,0,2,104,7,0x9d7151)
-    box(g,0,104,0,w,3,7,0x9d7151)
-    box(g,0,118,0,w,25,5,0xede4d6)
+    for(const x of [-1,1])box(g,x*(w/2-1),50,0,2,100,7,0x9d7151)
+    if(full&&!editing){
+      box(g,0,100,0,w,3,7,0x9d7151)
+      box(g,0,116,0,w,29,5,0xede4d6)
+    }
   }
   return (camera,target)=>{
     for(const {group,side,art} of moving){

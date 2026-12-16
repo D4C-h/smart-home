@@ -6,7 +6,6 @@ import java.util.*;
 
 final class Doorways {
     static final double WIDTH = 30;
-    private static final double HALF_WIDTH = WIDTH / 2;
     private static final double ENTRANCE_WIDTH = 50;
     private static final double EPSILON = 1e-6;
 
@@ -56,9 +55,10 @@ final class Doorways {
         double x = door.path("x").asDouble(), y = door.path("y").asDouble();
         double center = edge.vertical ? y : x;
         double fixed = edge.vertical ? x : y;
-        if (!same(edge.fixed, fixed) || center - HALF_WIDTH < edge.start - EPSILON
-            || center + HALF_WIDTH > edge.end + EPSILON || !Double.isFinite(center)) return null;
-        return new Opening(roomA, roomB, edge, center,WIDTH);
+        double width=door.has("width")?Layout.number(door,"width",WIDTH,45):WIDTH;
+        if (!same(edge.fixed, fixed) || center - width/2 < edge.start - EPSILON
+            || center + width/2 > edge.end + EPSILON || !Double.isFinite(center)) return null;
+        return new Opening(roomA, roomB, edge, center,width);
     }
 
     static Opening entrance(JsonNode value, Map<String, JsonNode> rooms) {

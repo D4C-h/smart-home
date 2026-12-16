@@ -13,7 +13,7 @@ import LiveScenes from './modules/scenes/LiveScenes.vue'
 import AppIcon from './shared/AppIcon.vue'
 import {home,role,error,selected,api,refresh,act} from './shared/home.js'
 const username=ref('admin'),password=ref(''),starting=ref(true)
-const pages={space:'户型与家具',devices:'设备控制',scenes:'场景策略',environment:'房间环境',automation:'智能自动化'}
+const pages={space:'户型与家具',devices:'设备详情',scenes:'场景策略',environment:'房间环境',automation:'设备控制'}
 const page=ref('space')
 const roomId=ref('')
 const editingLayout=ref(false)
@@ -61,16 +61,16 @@ function openDevice(id){
 </script>
 <template>
   <header class="topbar"><div class="topbar-inner">
-    <a class="brand" href="#/space"><span class="brand-mark"><AppIcon name="home"/></span>智能家居</a>
+    <a class="brand" href="#/space"><span class="brand-mark"><AppIcon name="mark"/></span>智能家居</a>
     <nav v-if="role&&!simple" class="navigation" aria-label="工作区">
       <a v-for="(name,id) in pages" :key="id" :href="'#/'+id" :aria-current="page===id?'page':undefined">{{name}}</a>
     </nav>
     <div v-if="role" class="actions panel-actions">
-      <button class="preview-label" @click="toggleMode">{{simple?'高级':'简易'}}模式</button>
-      <button class="preview-label" @click="timers=!timers;chat=false;inbox=false">定时任务</button>
-      <button class="preview-label assistant" @click="chat=!chat;inbox=false;timers=false">AI 管家</button>
-      <button class="preview-label" @click="inbox=!inbox;chat=false;timers=false">通知 {{notices.filter(n=>!n.read).length}}</button>
-      <button class="preview-label" @click="logout">{{role==='admin'?'管理员':'家庭成员'}} · 退出</button>
+      <button class="preview-label mode" @click="toggleMode">{{simple?'高级':'简易'}}模式</button>
+      <button class="preview-label" @click="timers=!timers;chat=false;inbox=false"><AppIcon name="clock"/>定时任务</button>
+      <button class="preview-label assistant" @click="chat=!chat;inbox=false;timers=false"><AppIcon name="voice"/>AI 管家</button>
+      <button class="preview-label" @click="inbox=!inbox;chat=false;timers=false"><AppIcon name="bell"/>通知 <b v-if="notices.some(n=>!n.read)">{{notices.filter(n=>!n.read).length}}</b></button>
+      <button class="preview-label logout" @click="logout">{{role==='admin'?'管理员':'家庭成员'}} · 退出</button>
     </div>
   </div></header>
   <div v-if="role&&toast" role="status" class="toast" :class="{warn:toast.warn,above:chat}" @click="toast=null">{{toast.text}}</div>
@@ -85,18 +85,28 @@ function openDevice(id){
     <p v-if="error" role="alert" class="error">{{error}} <button @click="error=''">关闭</button></p>
     <p v-if="starting">正在连接工作台…</p>
     <form v-else-if="!role" class="panel live login" @submit.prevent="login">
+      <div class="login-art" aria-hidden="true">
+        <svg viewBox="0 0 360 128" fill="none" stroke="currentColor">
+          <path d="M0 112H360M24 112V64L122 16l95 48v48M48 112V67h138v45M80 67v45m62 0V67m19 45V67M122 16v51M186 67l80-24 76 24v45M217 79h102v33M238 79v33m20-33v33m20-33v33m20-33v33"/>
+          <path d="M48 67h32v45H48zM142 67h44v45h-44zM217 79h102v33H217z" fill="currentColor" opacity=".22"/>
+          <circle cx="293" cy="27" r="13" fill="#dbad73" stroke="none"/>
+        </svg>
+      </div>
       <h1>登录家居工作台</h1>
       <label>账号<select v-model="username"><option value="admin">家庭管理员</option><option value="member">家庭成员</option></select></label>
       <label>密码<input type="password" required autocomplete="current-password" v-model="password"></label>
-      <button>登录</button>
+      <button class="primary-button">登录</button>
     </form>
     <template v-else-if="home">
       <QuickHome v-if="simple" :dirty="layoutDirty"/>
       <div v-show="!simple">
-      <AutomationPanel v-show="page==='automation'" v-model="roomId"/>
-      <div v-show="page!=='automation'" class="workspace-heading">
-        <div><h1>家居工作台</h1><p>{{home.layout.rooms.length}} 个房间 · {{home.layout.furniture.length}} 件物品</p></div>
-      </div>
+      <template v-if="page==='automation'&&!simple">
+        <QuickHome dashboard :dirty="layoutDirty"/>
+      </template>
+      <details v-show="page==='automation'" class="rules"><summary>自动化规则 · {{home.env.auto&&home.env.sampling?'已开启':'已暂停'}}</summary>
+          <AutomationPanel v-model="roomId"/>
+      </details>
+
       <div v-show="page!=='automation'" class="workspace-layout">
         <SpaceModule @open-room="openRoom" :viewed-room="page==='environment'?roomId:''" v-model:editing="editingLayout" @layout-dirty="layoutDirty=$event" @open-device="openDevice"/>
         <aside ref="toolPanel" class="panel workspace-tools" :aria-label="pages[page]">
@@ -115,6 +125,8 @@ function openDevice(id){
 <style>
 .actions .preview-label {font-size:13px;border-radius:9px}
 .actions .assistant,.toast {color:white;background:var(--accent)}
+.rules{margin-top:20px}
+.rules summary{cursor:pointer;padding:14px;background:white;border-radius:12px;color:var(--accent);font-weight:bold}
 .drawer,.toast {position:fixed;right:16px;z-index:32;width:min(410px,calc(100vw - 32px));overflow:auto;overflow-wrap:anywhere;box-shadow:0 12px 50px #122c4430}
 .drawer {top:76px;max-height:calc(100dvh - 94px)}
 .toast {bottom:18px;border-radius:12px;padding:13px 18px;max-height:120px;z-index:34;cursor:pointer;white-space:pre-line}
@@ -146,7 +158,7 @@ function openDevice(id){
 .error {position:sticky;top:0;z-index:8;background:#fff0db;padding:12px;border-radius:8px;}
 </style>
 <style scoped>
-.workspace-layout {display:grid;grid-template-columns:minmax(0,1fr) clamp(350px,30vw,440px);gap:16px;align-items:stretch;}
+.workspace-layout {display:grid;grid-template-columns:minmax(0,1fr) clamp(334px,26vw,395px);gap:14px;align-items:stretch;}
 .workspace-tools {position:relative;min-height:0;scroll-margin-top:12px;}
 .workspace-tools-body {position:absolute;inset:0;overflow:auto;border-radius:inherit;overscroll-behavior:contain;scrollbar-gutter:stable;}
 .workspace-tools :deep(.live) {border:0;border-radius:0;box-shadow:none;background:transparent;margin:0;}

@@ -1,6 +1,6 @@
 import { roomFits, snap } from './floorPlan.js'
 
-const width = 30
+const width = 45
 const entranceWidth = 50
 const epsilon = 1e-6
 const same = (a, b) => Math.abs(a - b) < epsilon
@@ -167,9 +167,21 @@ export function doorOpening(door, rooms) {
   if (!edge) return null
   const center = edge.vertical ? door.y : door.x
   const fixed = edge.vertical ? door.x : door.y
+  const width=door.width??30
   if (!same(fixed,edge.fixed) || center - width/2 < edge.start - epsilon
       || center + width/2 > edge.end + epsilon) return null
-  return openingOnEdge(edge,center,width,door)
+  return openingOnEdge(edge,center,width,{id:door.id,roomA:door.roomA,roomB:door.roomB,width:door.width})
+}
+
+// Enlarge legacy openings only where both jambs fit without touching another door.
+export function layoutDoors(layout){
+  const list=(layout.doors||[]).map(d=>doorOpening(d,layout.rooms)).filter(Boolean)
+  return list.map(d=>{
+    if(d.width)return d
+    const wider=doorOpening({...d,width},layout.rooms)
+    if(!wider)return d
+    return list.some(other=>other!==d&&Math.hypot(other.x-d.x,other.y-d.y)<width)?d:wider
+  })
 }
 
 export function doorAt(point, rooms, doors) {
@@ -194,7 +206,7 @@ export function doorAt(point, rooms, doors) {
       })
       if (!overlaps) {
         nearest = distance
-        best = doorOpening({roomA:a.id,roomB:b.id,x,y},rooms)
+        best = doorOpening({roomA:a.id,roomB:b.id,x,y,width},rooms)
       }
     }
   }
