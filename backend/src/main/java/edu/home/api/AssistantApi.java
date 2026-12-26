@@ -28,6 +28,44 @@ class AssistantApi {
     private void reserve(){
         if(!slots.tryAcquire())throw new ResponseStatusException(TOO_MANY_REQUESTS,"管家忙，请稍后再试");
     }
+    @PostMapping("/drill")
+    Map<String,String> drill(@RequestBody JsonNode input,HttpServletRequest request){
+        auth.user(request,false);
+        String kind=input.path("kind").asText(),route=input.path("route").asText();
+        int count=input.path("count").asInt(-1),offline=input.path("offline").asInt(-1);
+        require(Set.of("火情","燃气泄漏","漏水","入侵").contains(kind)&&
+            Set.of("无入户门","不可达","可达","未设置起点").contains(route)&&count>=0&&offline>=0&&offline<=count,"演练数据无效");
+        reserve();
+        try{return Map.of("summary",model.drill(kind,count,offline,route));}
+        finally{slots.release();}
+    }
+
+    @PostMapping("/floorplan")
+    JsonNode floorplan(@RequestParam("image") MultipartFile image,HttpServletRequest request) throws java.io.IOException {
+        auth.user(request,true);
+        require(image.getSize()>4&&image.getSize()<=950000&&"image/jpeg".equals(image.getContentType()),"请上传压缩后的 JPEG 户型图");
+        byte[] data=image.getBytes();
+        require(data[0]==-1&&data[1]==-40&&data[2]==-1,"图片格式无效");
+        reserve();
+        try{
+            var result=model.floorplan(data);
+            auth.user(request,true);
+            return result;
+        }finally{slots.release();}
+    }
+
+    @PostMapping(value="/speak",produces="audio/mpeg")
+    byte[] speak(@RequestBody ObjectNode input,HttpServletRequest request){
+        auth.user(request,false);
+        String text=input.path("text").asText("").strip();
+        require(!text.isEmpty()&&text.length()<=500,"朗读内容需为 1～500 字");
+        if(!voice.canTranscribe())throw new ResponseStatusException(SERVICE_UNAVAILABLE,"未配置语音服务");
+        reserve();
+        try{return voice.synthesize(text);}
+        catch(AiVoiceClient.Failure e){throw new ResponseStatusException(BAD_GATEWAY,e.getMessage());}
+        finally{slots.release();}
+    }
+
     @PostMapping("/transcribe")
     Map<String,String> transcribe(@RequestParam("audio") MultipartFile audio,HttpServletRequest request) throws java.io.IOException {
         auth.user(request,false);

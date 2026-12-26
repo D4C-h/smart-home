@@ -1,6 +1,8 @@
 <script setup>
 import { ref, watch, computed, onMounted, onBeforeUnmount } from 'vue'
 import * as THREE from 'three'
+import RoomInsights from './RoomInsights.vue'
+import {roomOverlay} from './roomOverlay.js'
 import {walkMap,startWalk} from './walk.js'
 import {notify} from '../../shared/notices.js'
 import { interiorAssets } from './interiorAssets.js'
@@ -35,6 +37,8 @@ function enterWalk(){
   const map=walkMap(props.layout,home.value.catalog),point=map.spawn(focus.value)
   if(!point)return notify('此区域没有可站立的空地，请调整家具或切换房间',true)
   controls.enabled=false
+  layer=null
+  overlayActive.value=false
   walking.value=true
   expanded.value=true
   draw()
@@ -114,7 +118,25 @@ const windowTargets = []
 const origin = new THREE.Vector3(-380,0,-212.5)
 const floorColors = {sand:0xeacfb0, sage:0xc7dcd5, lilac:0xd3d9e8, new:0xe2ddd5}
 
+const overlayActive=ref(false)
+let layer,removeOverlay
+function updateOverlay(next){
+  overlayActive.value=!!next?.rows.length
+  layer=next
+  removeOverlay?.()
+  removeOverlay=null
+  if(layer?.rows.length&&model&&!walking.value&&!props.editable){
+    removeOverlay=roomOverlay(model,props.layout.rooms,layer,render)
+  }
+  render()
+}
+function changeLayer(next){
+  if(next.rows.length)focus.value=''
+  updateOverlay(next)
+}
 function clearModel() {
+  removeOverlay?.()
+  removeOverlay=null
   if (!model) return
   model.traverse(object => {
     if(!object.userData.sharedGeometry)object.geometry?.dispose()
@@ -237,6 +259,7 @@ function draw() {
     else addFurniture(rooms.get(item.roomId),item,catalog[item.type],device,
       item.type===curtainType?windowsById.get(item.windowId):null)
   }
+  updateOverlay(layer)
   if(fans.length)fanFrame=requestAnimationFrame(animateFans)
   render()
 }
@@ -432,7 +455,7 @@ onMounted(() => {
   draw()
 })
 watch(()=>props.editable,editable=>{
-  if(editable){focus.value='';expanded.value=false}
+  if(editable){overlayActive.value=false;layer=null;focus.value='';expanded.value=false}
   else orbitOnly.value=false
   resetView()
   updateControls()
@@ -456,7 +479,7 @@ onBeforeUnmount(() => { stopWalk?.();window.removeEventListener('keydown',collap
   </div>
   <div class="studio-tools" v-else-if="!editable&&webgl">
     <button @click="enterWalk">第一人称</button>
-    <select aria-label="三维房间特写" v-model="focus">
+    <select aria-label="三维房间特写" :disabled="overlayActive" v-model="focus">
       <option value="">全屋视角</option>
       <option v-for="room in layout.rooms" :key="room.id" :value="room.id">{{room.name}}特写</option>
     </select>
@@ -465,6 +488,7 @@ onBeforeUnmount(() => { stopWalk?.();window.removeEventListener('keydown',collap
     <button :aria-pressed="decor" @click="decor=!decor">软装</button>
     <button @click="expanded=!expanded">{{expanded?'退出大图':'放大展示'}}</button>
   </div>
+  <RoomInsights v-if="webgl&&!walking&&!editable" :layout="layout" @layer="changeLayer"/>
   <div ref="host" class="volume" :class="{editable,placing:placing&&!orbitOnly,orbitOnly}" :aria-label="editable?'可编辑的三维户型':'交互式三维户型'"
     @pointerdown.capture="startEdit" @pointermove="!orbitOnly&&$emit('pointer-move',$event)"
     @pointerup="$emit('pointer-up',$event)" @pointercancel="$emit('pointer-cancel',$event)"
@@ -490,7 +514,8 @@ onBeforeUnmount(() => { stopWalk?.();window.removeEventListener('keydown',collap
 .resume{position:sticky;top:0;width:100%;padding:12px;background:var(--accent);color:white;z-index:1}
 .walk-info{padding:10px;text-align:center;color:var(--accent);font-weight:600}
 .studio{min-width:0}
-.studio.expanded{position:fixed;inset:0;z-index:25;background:#fff;padding:14px;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.studio.expanded{position:fixed;inset:0;z-index:25;background:#fff;padding:14px;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto}
+.expanded:has(.walk-info){grid-template-rows:auto minmax(0,1fr) auto}
 .expanded .volume{height:100%}
 .studio-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:9px}
 .studio-tools :is(select,button){padding:6px 10px;background:white;border:1px solid var(--line);border-radius:8px;font-size:13px;color:var(--accent)}

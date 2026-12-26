@@ -1,4 +1,28 @@
 $ErrorActionPreference = 'Stop'
+function Test-HomePort([int]$Port) {
+    $client = [System.Net.Sockets.TcpClient]::new()
+    try {
+        return $client.ConnectAsync('127.0.0.1', $Port).Wait(500) -and $client.Connected
+    } catch { return $false }
+    finally { $client.Dispose() }
+}
+
+Add-Type -AssemblyName System.Net.Http
+function Test-HomeHttp([string]$Path, [int[]]$Expected) {
+    $handler = [System.Net.Http.HttpClientHandler]::new()
+    $handler.UseProxy = $false
+    $client = [System.Net.Http.HttpClient]::new($handler)
+    $client.Timeout = [TimeSpan]::FromSeconds(2)
+    $response = $null
+    try {
+        $response = $client.GetAsync("http://127.0.0.1:$Path").GetAwaiter().GetResult()
+        return $Expected -contains [int]$response.StatusCode
+    } catch { return $false }
+    finally {
+        if ($response) { $response.Dispose() }
+        $client.Dispose()
+    }
+}
 Set-Location -LiteralPath $PSScriptRoot
 $runtime = Join-Path $PSScriptRoot '.runtime'
 New-Item -ItemType Directory -Force $runtime | Out-Null
@@ -24,17 +48,17 @@ if (!$env:SMART_HOME_DB_URL) {
             & $mysqlExe --no-defaults --initialize-insecure "--datadir=$data"
             if ($LASTEXITCODE) { throw 'MySQL initialization failed' }
         }
-        if (!(Get-NetTCPConnection -LocalPort 33316 -State Listen -ErrorAction SilentlyContinue)) {
+        if (!(Test-HomePort 33316)) {
             $init = Join-Path $runtime 'bootstrap.sql'
             $rootPass = [guid]::NewGuid().ToString('N')
             @("ALTER USER 'root'@'localhost' IDENTIFIED BY '$rootPass';","CREATE DATABASE IF NOT EXISTS smart_home CHARACTER SET utf8mb4;","CREATE USER IF NOT EXISTS 'homeapp'@'localhost' IDENTIFIED BY '$env:SMART_HOME_DB_PASSWORD';","GRANT ALL ON smart_home.* TO 'homeapp'@'localhost';") | Set-Content -Encoding ascii $init
             Start-Process $mysqlExe -ArgumentList @('--no-defaults','--standalone','--console','--datadir=.','--port=33316','--bind-address=127.0.0.1','--mysqlx=OFF','--init-file=../bootstrap.sql') -WorkingDirectory $data -WindowStyle Hidden -RedirectStandardError "$runtime/mysql.err" -RedirectStandardOutput "$runtime/mysql.out"
-            for ($i=0;$i -lt 30;$i++) { if(Get-NetTCPConnection -LocalPort 33316 -State Listen -ErrorAction SilentlyContinue){break};Start-Sleep -Seconds 1 }
-            if (!(Get-NetTCPConnection -LocalPort 33316 -State Listen -ErrorAction SilentlyContinue)) {throw 'MySQL did not start. See .runtime/mysql.err'}
+            for ($i=0;$i -lt 30;$i++) { if(Test-HomePort 33316){break};Start-Sleep -Seconds 1 }
+            if (!(Test-HomePort 33316)) {throw 'MySQL did not start. See .runtime/mysql.err'}
         }
     }
 }
-if (!(Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue)) {
+if (!(Test-HomePort 8080)) {
     $mvn = Get-Command mvn.cmd -ErrorAction SilentlyContinue
     $maven = if ($mvn){$mvn.Source}else{(Get-ChildItem 'E:/Program Files/JetBrains/*/plugins/maven/lib/maven3/bin/mvn.cmd' -ErrorAction SilentlyContinue | Select-Object -First 1).FullName}
     if (!$maven) { throw 'Install Maven and add mvn.cmd to PATH' }
@@ -44,16 +68,18 @@ if (!(Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyCo
     $java = if ($jdkJava -and (Test-Path -LiteralPath $jdkJava)) { $jdkJava } else { (Get-Command java.exe -ErrorAction Stop).Source }
     Start-Process $java -ArgumentList @('-jar','target/smart-home-1.0.jar') -WorkingDirectory "$PSScriptRoot/backend" -WindowStyle Hidden -RedirectStandardOutput "$runtime/backend.log" -RedirectStandardError "$runtime/backend.err"
 }
-if (!(Get-NetTCPConnection -LocalPort 5173 -State Listen -ErrorAction SilentlyContinue)) {
+if (!(Test-HomePort 5173)) {
     Push-Location frontend
     try { if (!(Test-Path node_modules/vite)){npm.cmd ci;if($LASTEXITCODE){throw 'npm ci failed'}}
         Start-Process node -ArgumentList @('node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','5173','--strictPort') -WorkingDirectory (Get-Location).Path -WindowStyle Hidden
     } finally {Pop-Location}
 }
-for ($i=0;$i -lt 30;$i++) {
-    try { $check=Invoke-WebRequest 'http://127.0.0.1:8080/api/session' -SkipHttpErrorCheck -NoProxy -TimeoutSec 2
-          if ($check.StatusCode -eq 401 -or $check.StatusCode -eq 200) { break } } catch {}
-    Start-Sleep -Seconds 1
+foreach ($endpoint in '8080/api/session','5173/','5173/api/session') {
+    $expected = if ($endpoint -eq '5173/') { 200 } else { 401,200 }
+    for ($i=0;$i -lt 30;$i++) {
+        if (Test-HomeHttp $endpoint $expected) { break }
+        Start-Sleep -Seconds 1
+    }
+    if ($i -eq 30) { throw "No valid response from http://127.0.0.1:$endpoint. Check .runtime/backend.log and frontend port 5173." }
 }
-if ($i -eq 30) {throw 'Backend did not start. See .runtime/backend.log'}
 Write-Output "http://127.0.0.1:5173/  Accounts: $accounts"

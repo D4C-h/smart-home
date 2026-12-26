@@ -13,6 +13,21 @@ const wallLength = ref('')
 const doorPreview = ref(null)
 const rectangle = ref(null)
 import AppIcon from '../../shared/AppIcon.vue'
+import PhotoImport from './PhotoImport.vue'
+const importing=ref(false)
+function importPhoto(plan){
+  importing.value=false
+  if(role.value!=='admin'||saving.value||plan.version!==savedLayout.value.version||conflict.value){
+    notify('户型版本已变化，请刷新后重试',true)
+    return
+  }
+  cancelEditing()
+  editing.value=true
+  volume.value=false
+  zoom.value=100
+  layout.value=copyLayout(plan)
+  commit('已导入图片草稿，可撤销或编辑后保存')
+}
 import PlanDrawing from './PlanDrawing.vue'
 import {
   fitViewport, fitsCoordinates, fromMeters, furnitureCatalog, locateFurniture,
@@ -906,9 +921,11 @@ function deleteOpening(event) {
           <button type="button" aria-label="适应画布" @click="zoom = 100"><AppIcon name="fit" /></button>
         </div>
       </div>
+      <PhotoImport v-if="importing && role==='admin'" @close="importing=false" @apply="importPhoto"/>
       <div class="controls primary-actions">
         <button v-if="role==='admin'" type="button" :class="editing?'exit-edit-button':'save-layout-button'" :disabled="saving"
           @click="toggleEditing">{{editing?'退出编辑':'编辑布局'}}</button>
+        <button v-if="role==='admin'" :disabled="saving||conflict" @click="importing=true">图片导入</button>
         <button @click="volume=!volume;cancelEditing()">{{volume?'二维户型':'三维漫游'}}</button>
         <button v-if="robotVisible" :disabled="robotBusy || robotState.status==='归位中' || (unsaved && !cleaning)" @click="toggleRobot()">{{robotLabel(robotState,'启动扫地机器人')}}</button>
         <button v-if="robotVisible && (cleaning || canResume(robotState))" :disabled="robotBusy" @click="toggleRobot(true)">归位</button>

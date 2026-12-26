@@ -109,7 +109,7 @@ function deviceInfo(d){
         <h2>房间 <small>{{rooms.length}}</small></h2>
         <button v-for="r in rooms" :key="r.id" type="button" :disabled="busy" :aria-pressed="selected===r.id" @click="selected=r.id">
           <strong>{{r.name}}<small v-if="drafts.has(r.id)"> · 未保存</small></strong>
-          <span>{{env.rooms[r.id].indoor.toFixed(1)}}°C · {{roomDevices.has(r.id)?roomDevices.get(r.id).length+' 台联动设备':'暂无联动设备'}}</span>
+          <span>{{env.rooms?.[r.id]?.indoor?.toFixed(1)??'—'}}°C · {{roomDevices.has(r.id)?roomDevices.get(r.id).length+' 台联动设备':'暂无联动设备'}}</span>
         </button>
       </aside>
       <form class="panel rules" @submit.prevent="save({roomId:selected,automation:config})">

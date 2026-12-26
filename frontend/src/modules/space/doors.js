@@ -5,7 +5,7 @@ const entranceWidth = 50
 const epsilon = 1e-6
 const same = (a, b) => Math.abs(a - b) < epsilon
 
-function sharedEdge(a, b) {
+export function sharedEdge(a, b) {
   const rightA = a.x + a.width, rightB = b.x + b.width
   const bottomA = a.y + a.height, bottomB = b.y + b.height
   if (same(rightA, b.x) || same(rightB, a.x)) {

@@ -29,6 +29,7 @@ services:
       SMART_HOME_ADMIN_PASSWORD: ${SMART_HOME_ADMIN_PASSWORD:?run bash start.sh to generate credentials}
       SMART_HOME_MEMBER_PASSWORD: ${SMART_HOME_MEMBER_PASSWORD:?run bash start.sh to generate credentials}
       SMART_HOME_SEED: ${SMART_HOME_SEED:-demo}
+      SMART_HOME_INVITE_CODE: ${SMART_HOME_INVITE_CODE:-}
     depends_on:
       db:
         condition: service_healthy

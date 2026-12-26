@@ -11,6 +11,7 @@ const devices=computed(()=>Object.fromEntries(home.value.devices.map(d=>[d.id,d]
 const props = defineProps({
   walls: Array,
   editable: Boolean,
+  previewOnly: Boolean,
   activeRobotId: String,
   viewedRoom: String,
   overlapIds: Set,
@@ -113,8 +114,8 @@ defineExpose({toCanvasPoint,captureCoordinates})
       <rect class="room-wall" :class="'room-' + room.tone" :width="room.width" :height="room.height" />
       <rect class="room-texture" :width="room.width" :height="room.height" fill="url(#plan-wood)" />
       <svg class="room-label" x="4" :y="Math.max(1,room.height - 38)" :width="Math.max(1,room.width - 8)" height="35">
-        <text x="50%" :y="!editable && home.env.rooms?.[room.id]?13:23" text-anchor="middle">{{ room.name }}</text>
-        <text v-if="!editable && home.env.rooms?.[room.id]" class="room-climate" x="50%" y="29" text-anchor="middle"
+        <text x="50%" :y="!previewOnly && !editable && home.env.rooms?.[room.id]?13:23" text-anchor="middle">{{ room.name }}</text>
+        <text v-if="!previewOnly && !editable && home.env.rooms?.[room.id]" class="room-climate" x="50%" y="29" text-anchor="middle"
           :font-size="Math.min(13,Math.max(6,(room.width-8)/7))">{{home.env.rooms[room.id].indoor.toFixed(1)}}° · {{Math.round(home.env.rooms[room.id].humidity)}}%</text>
       </svg>
     </g>

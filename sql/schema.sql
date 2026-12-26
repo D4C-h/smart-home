@@ -1,3 +1,9 @@
+CREATE TABLE IF NOT EXISTS home_account (
+    username VARCHAR(24) PRIMARY KEY,
+    salt VARCHAR(32) NOT NULL,
+    password_hash VARCHAR(64) NOT NULL,
+    iterations INT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS home_record (record_key VARCHAR(180) PRIMARY KEY, payload LONGTEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS temperature_sample (
     device_id VARCHAR(64) NOT NULL,

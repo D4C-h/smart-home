@@ -1,6 +1,6 @@
 <script setup>
 import {computed,ref} from 'vue'
-import {role,home,controls,act,api,refresh,robotBusy,robotCommand,followScene,labels} from './shared/home.js'
+import {account,home,controls,act,api,refresh,robotBusy,robotCommand,followScene,labels} from './shared/home.js'
 import {notify} from './shared/notices.js'
 import AppIcon from './shared/AppIcon.vue'
 import LiveDevices from './modules/devices/LiveDevices.vue'
@@ -31,7 +31,7 @@ const visible=computed(()=>controls.value.filter(d=>!room.value||room.value===d.
 const lights=computed(()=>visible.value.filter(d=>d.type==='light'))
 const roomName=id=>home.value.layout.rooms.find(r=>r.id===id)?.name
 const job=d=>home.value.robots[d.id]||{}
-const storageKey='favorites:'+role.value
+const storageKey='favorites:'+account.value
 const stars=ref(JSON.parse(localStorage.getItem(storageKey)||'[]'))
 const filter=ref('全部')
 function favorite(id){

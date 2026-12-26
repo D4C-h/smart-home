@@ -13,7 +13,8 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 @Component
 public class AiVoiceClient {
 
-  private static final String ASR_MODEL = "qwen-audio-3.1-asr-flash-streaming";
+  private static final String ASR_MODEL = "paraformer-realtime-v2";
+  private static final String TTS_MODEL = "sambert-zhide-v1";
   static final int MAX_RECORDING_BYTES = 30 * 16000 * 2;
   private final JsonMapper json = JsonMapper.builder().build();
   private final HttpClient http = HttpClient.newBuilder()
@@ -86,15 +87,34 @@ public class AiVoiceClient {
     }
   }
 
-  RecognitionStream openRecognition() {
-    var taskId = UUID.randomUUID().toString().replace("-", "");
-    var listener = new Recognition(taskId);
+  private WebSocket connect(VoiceTask listener) {
     var connecting = http
       .newWebSocketBuilder()
       .connectTimeout(Duration.ofSeconds(5))
       .header("Authorization", "Bearer " + key)
       .buildAsync(asrUrl, listener);
-    WebSocket socket = awaitRecognition(connecting, 6);
+    return awaitRecognition(connecting, 6);
+  }
+
+  byte[] synthesize(String text) {
+    var task = new VoiceTask(true);
+    WebSocket socket = connect(task);
+    try {
+      var payload = Map.<String,Object>of("task_group","audio","task","tts",
+        "function","SpeechSynthesizer","model",TTS_MODEL,
+        "parameters",Map.of("format","mp3","sample_rate",16000),
+        "input",Map.of("text",text));
+      awaitRecognition(socket.sendText(command("run-task",task.taskId,payload),true),5);
+      awaitRecognition(task.result,30);
+      if (task.audio.size()==0) throw new Failure("未收到合成语音");
+      return task.audio.toByteArray();
+    } finally { socket.abort(); }
+  }
+
+  RecognitionStream openRecognition() {
+    var listener = new VoiceTask(false);
+    var taskId = listener.taskId;
+    WebSocket socket = connect(listener);
     try {
       awaitRecognition(
         socket.sendText(
@@ -131,9 +151,9 @@ public class AiVoiceClient {
   final class RecognitionStream implements AutoCloseable {
 
     private final WebSocket socket;
-    private final Recognition listener;
+    private final VoiceTask listener;
 
-    RecognitionStream(WebSocket socket, Recognition listener) {
+    RecognitionStream(WebSocket socket, VoiceTask listener) {
       this.socket = socket;
       this.listener = listener;
     }
@@ -192,23 +212,37 @@ public class AiVoiceClient {
     return json.valueToTree(
       Map.of(
         "header",
-        Map.of("action", action, "task_id", taskId, "streaming", "duplex"),
+        Map.of("action", action, "task_id", taskId, "streaming", "tts".equals(payload.get("task")) ? "out" : "duplex"),
         "payload",
         payload
       )
     ).toString();
   }
 
-  private final class Recognition implements WebSocket.Listener {
+  private final class VoiceTask implements WebSocket.Listener {
 
-    private final String taskId;
+    private final String taskId = UUID.randomUUID().toString().replace("-", "");
+    private final java.io.ByteArrayOutputStream audio;
     private final CompletableFuture<Void> started = new CompletableFuture<>();
     private final CompletableFuture<String> result = new CompletableFuture<>();
     private final StringBuilder frame = new StringBuilder();
     private final Map<Long, String> sentences = new TreeMap<>();
 
-    Recognition(String taskId) {
-      this.taskId = taskId;
+    VoiceTask(boolean synthesis) {
+      audio = synthesis ? new java.io.ByteArrayOutputStream() : null;
+    }
+
+    @Override public CompletionStage<?> onBinary(WebSocket socket, ByteBuffer data, boolean last) {
+      if (audio == null || audio.size()+data.remaining()>4_000_000) {
+        fail(new Failure("合成音频异常或过长"));
+        socket.abort();
+      } else {
+        byte[] chunk = new byte[data.remaining()];
+        data.get(chunk);
+        audio.writeBytes(chunk);
+        socket.request(1);
+      }
+      return null;
     }
 
     @Override
@@ -240,7 +274,7 @@ public class AiVoiceClient {
                 .path("payload")
                 .path("output")
                 .path("sentence");
-              if (sentence.path("sentence_end").asBoolean(false)) {
+              if (audio == null && sentence.path("sentence_end").asBoolean(false)) {
                 long id = sentence.path("sentence_id").asLong(sentences.size());
                 sentences.put(id, sentence.path("text").asText(""));
               }

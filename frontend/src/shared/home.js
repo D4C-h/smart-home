@@ -3,6 +3,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { furnitureCatalog, robotType } from '../modules/space/floorPlan.js'
 export const home = shallowRef(null)
 export const role = ref('')
+export const account = ref('')
 export const error = ref('')
 watch(role,()=>{clearNotices();runs.clear();error.value=''})
 watch(error,msg=>{if(msg&&role.value)notify(msg,true)})
@@ -46,7 +47,7 @@ export async function robotCommand(id, action, roomIds=[]) {
 let generation = 0
 export async function api(path, method = 'GET', body,quiet=false) {
   const response = await fetch('/api' + path, {
-    signal:AbortSignal.timeout(path.startsWith('/ai/')?65000:20000),
+    signal:AbortSignal.timeout(path==='/ai/floorplan'?100000:path.startsWith('/ai/')?65000:20000),
     method, credentials: 'same-origin', headers: body && !(body instanceof FormData) ? {'Content-Type':'application/json'} : {},
     body: body instanceof FormData ? body : JSON.stringify(body),
   }).catch(e=>{throw new Error(e.name==='TimeoutError'?'请求超时，请核对最新状态':'连接失败，请检查服务')})
@@ -55,6 +56,7 @@ export async function api(path, method = 'GET', body,quiet=false) {
     const problem = await response.json().catch(() => ({}))
     throw new Error(problem.message || '请求失败 ' + response.status)
   }
+  if(path==='/ai/speak')return response.blob()
   const out=response.status===204?null:await response.json()
   if(!quiet&&path.endsWith('/commands'))notify((out.snapshot?.name||home.value?.devices.find(d=>d.id===out.deviceId)?.name||'设备')+' · '+(out.status==='SUCCEEDED'?'控制成功':out.reason||'未确认'),out.status!=='SUCCEEDED')
   if((path==='/scenes'&&method==='POST')||(path.startsWith('/scene-runs/')&&out))reportScene(out)

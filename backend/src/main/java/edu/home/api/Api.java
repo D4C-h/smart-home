@@ -6,14 +6,14 @@ import jakarta.servlet.http.*;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
-import java.security.MessageDigest;
-import java.nio.charset.StandardCharsets;
+import edu.home.services.Accounts;
 import java.util.*;
 @RestController @RequestMapping("/api")
 class Api {
     final Workspace w;
     final Timers timers;
-    Api(Workspace w,Timers timers){this.w=w;this.timers=timers;}
+    final Accounts accounts;
+    Api(Workspace w,Timers timers,Accounts accounts){this.w=w;this.timers=timers;this.accounts=accounts;}
     String user(HttpServletRequest req,boolean admin){
         var s=req.getSession(false);String name=s==null?null:(String)s.getAttribute("user");
         if(name==null)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"请先登录");
@@ -21,13 +21,23 @@ class Api {
         return name;
     }
     @PostMapping("/session") Object login(@RequestBody ObjectNode in,HttpServletRequest req){
-        String name=in.path("username").asText();
-        String password=switch(name){case "admin"->System.getenv("SMART_HOME_ADMIN_PASSWORD");case "member"->System.getenv("SMART_HOME_MEMBER_PASSWORD");default->null;};
-        if(password==null||password.isBlank()||!MessageDigest.isEqual(password.getBytes(StandardCharsets.UTF_8),in.path("password").asText().getBytes(StandardCharsets.UTF_8)))
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"账号或密码错误");
-        var old=req.getSession(false);if(old!=null)old.invalidate();req.getSession().setAttribute("user",name);return Map.of("username",name,"role",name);
+        return signIn(accounts.authenticate(in.path("username").asText(""),in.path("password").asText("")),req);
     }
-    @GetMapping("/session") Object session(HttpServletRequest q){return Map.of("role",user(q,false));}
+    @GetMapping("/register") Object registration(){return Map.of("needsInvite",accounts.needsInvite());}
+    @PostMapping("/register") @ResponseStatus(HttpStatus.CREATED)
+    Object register(@RequestBody ObjectNode in,HttpServletRequest req){
+        return signIn(accounts.register(in.path("username").asText(""),in.path("password").asText(""),in.path("invite").asText("")),req);
+    }
+    private Object signIn(String name,HttpServletRequest req){
+        var old=req.getSession(false);
+        if(old!=null)old.invalidate();
+        req.getSession().setAttribute("user",name);
+        return session(req);
+    }
+    @GetMapping("/session") Object session(HttpServletRequest q){
+        String name=user(q,false);
+        return Map.of("username",name,"role",name.equals("admin")?"admin":"member");
+    }
     @DeleteMapping("/session") @ResponseStatus(HttpStatus.NO_CONTENT) void logout(HttpServletRequest q){user(q,false);q.getSession().invalidate();}
     @GetMapping("/workspace") Object state(HttpServletRequest q){
         var user=user(q,false);
