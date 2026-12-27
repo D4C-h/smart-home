@@ -448,7 +448,7 @@ onMounted(() => {
     const {clientWidth:w,clientHeight:h}=host.value
     if (!w || !h) return
     renderer.setSize(w,h)
-    const reframe = autoFrame && camera.aspect !== w/h
+    const reframe = !walking.value && autoFrame && camera.aspect !== w/h
     camera.aspect=w/h
     camera.updateProjectionMatrix()
     if(reframe) resetView()
