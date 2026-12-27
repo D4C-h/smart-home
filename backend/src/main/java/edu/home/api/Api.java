@@ -17,11 +17,26 @@ class Api {
     String user(HttpServletRequest req,boolean admin){
         var s=req.getSession(false);String name=s==null?null:(String)s.getAttribute("user");
         if(name==null)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"请先登录");
-        if(admin&&!name.equals("admin"))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"需要管理员权限");
+        if(admin&&!accounts.isAdmin(name))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"需要管理员权限");
         return name;
     }
     @PostMapping("/session") Object login(@RequestBody ObjectNode in,HttpServletRequest req){
         return signIn(accounts.authenticate(in.path("username").asText(""),in.path("password").asText("")),req);
+    }
+    @GetMapping("/members") Object members(HttpServletRequest request){
+        user(request,false);
+        return accounts.members().stream().map(name->Map.of("username",name,"role",accounts.role(name))).toList();
+    }
+    @PostMapping("/members") @ResponseStatus(HttpStatus.CREATED)
+    Object addMember(@RequestBody ObjectNode in,HttpServletRequest request){
+        user(request,true);
+        accounts.create(in.path("username").asText(""),in.path("password").asText(""),in.path("role").asText("member"));
+        return members(request);
+    }
+    @PutMapping("/members/{name}/role")
+    Object changeRole(@PathVariable String name,@RequestBody ObjectNode in,HttpServletRequest request){
+        accounts.changeRole(user(request,true),name,in.path("role").asText(""));
+        return members(request);
     }
     @GetMapping("/register") Object registration(){return Map.of("needsInvite",accounts.needsInvite());}
     @PostMapping("/register") @ResponseStatus(HttpStatus.CREATED)
@@ -36,12 +51,13 @@ class Api {
     }
     @GetMapping("/session") Object session(HttpServletRequest q){
         String name=user(q,false);
-        return Map.of("username",name,"role",name.equals("admin")?"admin":"member");
+        return Map.of("username",name,"role",accounts.role(name));
     }
     @DeleteMapping("/session") @ResponseStatus(HttpStatus.NO_CONTENT) void logout(HttpServletRequest q){user(q,false);q.getSession().invalidate();}
     @GetMapping("/workspace") Object state(HttpServletRequest q){
         var user=user(q,false);
         var state=w.state();
+        state.put("currentRole",accounts.role(user));
         var rows=state.putArray("timers");
         timers.list(user).forEach(rows::add);
         return state;

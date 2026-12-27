@@ -26,10 +26,41 @@ public class Accounts {
         this.invite = invite;
     }
 
+    public List<String> members() {
+        var names=new ArrayList<String>();
+        for(String name:List.of("admin","member")){
+            String password=System.getenv("SMART_HOME_"+name.toUpperCase(Locale.ROOT)+"_PASSWORD");
+            if(password!=null&&!password.isBlank())names.add(name);
+        }
+        names.addAll(mapper.usernames());
+        return names;
+    }
+
     public boolean needsInvite() { return !invite.isBlank(); }
 
     public String register(String username, String password, String code) {
         require(!needsInvite() || matches(invite, code), "家庭邀请码不正确");
+        return create(username,password,"member");
+    }
+
+    public boolean isAdmin(String name) {
+        return "admin".equals(name) || mapper.granted(name)>0;
+    }
+
+    public String role(String name) { return isAdmin(name) ? "admin" : "member"; }
+
+    @org.springframework.transaction.annotation.Transactional
+    public void changeRole(String actor,String target,String role) {
+        require(!target.equals("admin") && !target.equals(actor),"不能修改自己或内置管理员的权限");
+        require(members().contains(target),"家庭成员不存在");
+        require("admin".equals(role)||"member".equals(role),"角色无效");
+        if ("member".equals(role)) mapper.revoke(target);
+        else if (!isAdmin(target)) mapper.grant(target);
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    public String create(String username,String password,String role) {
+        require("admin".equals(role)||"member".equals(role),"角色无效");
         String name = username.strip().toLowerCase(Locale.ROOT);
         require(name.matches("[a-z0-9_一-龥]{2,24}"), "账号限 2～24 个汉字、英文字母、数字或下划线");
         require(password.length() >= 8 && password.length() <= 128 && !password.isBlank(), "密码需为 8～128 位，不能全为空格");
@@ -39,7 +70,7 @@ public class Accounts {
         var encoder = Base64.getEncoder();
         var account = new Account(name, encoder.encodeToString(salt),
             encoder.encodeToString(derive(password, salt, ITERATIONS)), ITERATIONS);
-        try { mapper.insert(account); }
+        try { mapper.insert(account); if ("admin".equals(role)) mapper.grant(name); }
         catch (DuplicateKeyException duplicate) { throw taken(); }
         return name;
     }

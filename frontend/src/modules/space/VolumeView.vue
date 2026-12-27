@@ -382,7 +382,9 @@ function toggleOrbit(){
   if(orbitOnly.value)emit('clear-preview')
 }
 
+let autoFrame = true
 function resetView() {
+  autoFrame = true
   const rooms = props.layout.rooms.filter(r=>!focus.value||props.editable||r.id===focus.value)
   const center = new THREE.Vector3(0,0,0)
   let span = 550
@@ -393,7 +395,7 @@ function resetView() {
     span=Math.max(180,(right-left)/Math.min(camera.aspect,1.6),bottom-top)
   }
   if(assets){
-    center.y=props.editable?0:focus.value?51:20
+    center.y=props.editable?0:focus.value?51:0
     sun.position.copy(center).add(new THREE.Vector3(180,530,215))
     sun.target.position.copy(center)
     const extent=Math.max(300,span*1.1)
@@ -405,12 +407,13 @@ function resetView() {
   camera.far=Math.max(5000,span*8)
   camera.updateProjectionMatrix()
   const direction=!assets||props.editable?[.8,1.25,1.05]:focus.value?[.52,1,1.34]:[.59,1.35,1.12]
-  camera.position.copy(center).addScaledVector(new THREE.Vector3(...direction),span)
+  const padding = props.editable ? 1.2 : assets && !focus.value ? 1.14 : 1
+  camera.position.copy(center).addScaledVector(new THREE.Vector3(...direction),span * padding)
   controls.update()
 }
 
 onMounted(() => {
-  try { renderer=new THREE.WebGLRenderer({antialias:true}) }
+  try { renderer=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true}) }
   catch { renderer=new SVGRenderer() }
   scene=new THREE.Scene()
   scene.background=new THREE.Color(0xe6eef4)
@@ -439,13 +442,16 @@ onMounted(() => {
   controls.maxPolarAngle=Math.PI*.47
   controls.minDistance=60
   controls.maxDistance=2100
+  controls.addEventListener('start',()=>{autoFrame=false})
   controls.addEventListener('change',render)
   function size() {
     const {clientWidth:w,clientHeight:h}=host.value
     if (!w || !h) return
     renderer.setSize(w,h)
+    const reframe = autoFrame && camera.aspect !== w/h
     camera.aspect=w/h
     camera.updateProjectionMatrix()
+    if(reframe) resetView()
     render()
   }
   size()
@@ -475,9 +481,10 @@ onBeforeUnmount(() => { stopWalk?.();window.removeEventListener('keydown',collap
   <div class="studio" :class="{expanded}">
   <div v-if="walking" class="studio-tools">
     <strong>{{currentRoom}}</strong><span>WASD 移动 · 拖动视角，点击锁定鼠标 · Esc 退出</span>
-    <button @click="leaveWalk()">退出漫游</button>
+    <button @click="leaveWalk()">退出第一人称</button>
   </div>
-  <div class="studio-tools" v-else-if="!editable&&webgl">
+  <RoomInsights v-else-if="!editable&&webgl" :layout="layout" @layer="changeLayer">
+    <template #views>
     <button @click="enterWalk">第一人称</button>
     <select aria-label="三维房间特写" :disabled="overlayActive" v-model="focus">
       <option value="">全屋视角</option>
@@ -486,9 +493,9 @@ onBeforeUnmount(() => { stopWalk?.();window.removeEventListener('keydown',collap
     <button title="切换白天与夜晚光照" :aria-pressed="night" @click="night=!night">{{night?'夜晚':'白天'}}</button>
     <button title="切换完整墙高与自动剖面" :aria-pressed="full" @click="full=!full">{{full?'全高墙':'剖面墙'}}</button>
     <button :aria-pressed="decor" @click="decor=!decor">软装</button>
-    <button @click="expanded=!expanded">{{expanded?'退出大图':'放大展示'}}</button>
-  </div>
-  <RoomInsights v-if="webgl&&!walking&&!editable" :layout="layout" @layer="changeLayer"/>
+    </template>
+    <template #expand><button @click="expanded=!expanded">{{expanded?'退出大图':'放大展示'}}</button></template>
+  </RoomInsights>
   <div ref="host" class="volume" :class="{editable,placing:placing&&!orbitOnly,orbitOnly}" :aria-label="editable?'可编辑的三维户型':'交互式三维户型'"
     @pointerdown.capture="startEdit" @pointermove="!orbitOnly&&$emit('pointer-move',$event)"
     @pointerup="$emit('pointer-up',$event)" @pointercancel="$emit('pointer-cancel',$event)"
@@ -513,16 +520,15 @@ onBeforeUnmount(() => { stopWalk?.();window.removeEventListener('keydown',collap
 .walk-panel{position:absolute;right:20px;top:64px;bottom:55px;width:min(380px,90vw);overflow:auto;background:white;border-radius:16px;box-shadow:0 12px 42px #11273540;z-index:2}
 .resume{position:sticky;top:0;width:100%;padding:12px;background:var(--accent);color:white;z-index:1}
 .walk-info{padding:10px;text-align:center;color:var(--accent);font-weight:600}
-.studio{min-width:0}
-.studio.expanded{position:fixed;inset:0;z-index:25;background:#fff;padding:14px;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto}
-.expanded:has(.walk-info){grid-template-rows:auto minmax(0,1fr) auto}
-.expanded .volume{height:100%}
+.studio{min-width:0;display:flex;flex-direction:column;flex:1 0 auto}
+.studio.expanded{position:fixed;inset:0;z-index:25;background:#fff;padding:14px;overflow:auto}
+.expanded .volume{min-height:220px}
 .studio-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:9px}
 .studio-tools :is(select,button){padding:6px 10px;background:white;border:1px solid var(--line);border-radius:8px;font-size:13px;color:var(--accent)}
 .studio-tools button[aria-pressed=true]{background:var(--tint)}
 .studio-tools button:last-child{margin-left:auto;background:var(--accent);color:white}
-.volume{height:clamp(300px,38vw,460px);overflow:hidden;border-radius:9px;background:#f2f4eb}
-.volume :deep(svg),.volume :deep(canvas){display:block;width:100%;height:100%;touch-action:none}
+.volume{position:relative;flex:1 0 0px;min-height:clamp(320px,44dvh,510px);overflow:hidden;border-radius:9px;background:#f2f4eb}
+.volume :deep(svg),.volume :deep(canvas){position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none}
 .volume.editable{cursor:grab;}
 .volume.placing{cursor:crosshair;}
 .volume.orbitOnly:active{cursor:grabbing;}
@@ -530,5 +536,6 @@ onBeforeUnmount(() => { stopWalk?.();window.removeEventListener('keydown',collap
 .view-actions{display:flex;gap:6px;flex-wrap:wrap;}
 .view-tools button{padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:white}
 .view-tools button[aria-pressed=true]{background:var(--tint);border-color:var(--accent);color:var(--accent);}
+@media(max-width:740px){.studio:not(.expanded) .volume{min-height:clamp(300px,46dvh,440px)}}
 </style>
 

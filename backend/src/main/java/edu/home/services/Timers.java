@@ -18,7 +18,8 @@ public class Timers {
     private final Records r;
     private final Control control;
 
-    Timers(Records r,Control control){this.r=r;this.control=control;}
+    private final Accounts accounts;
+    Timers(Records r,Control control,Accounts accounts){this.r=r;this.control=control;this.accounts=accounts;}
 
     static long parseTime(String value){
         try{return LocalDateTime.parse(value).atZone(ZONE).toInstant().toEpochMilli();}
@@ -29,10 +30,11 @@ public class Timers {
         return due>now?due:due+((now-due)/day+1)*day;
     }
     private boolean accessible(String user,ObjectNode t){
-        return !t.isEmpty()&&("admin".equals(user)||user.equals(t.path("owner").asText()));
+        return !t.isEmpty()&&(accounts.isAdmin(user)||user.equals(t.path("owner").asText()));
     }
     public List<ObjectNode> list(String user){
-        return r.list(PREFIX).stream().filter(t->accessible(user,t))
+        boolean admin=accounts.isAdmin(user);
+        return r.list(PREFIX).stream().filter(t->!t.isEmpty()&&(admin||user.equals(t.path("owner").asText())))
             .sorted(Comparator.comparingLong(t->t.path("due").asLong())).toList();
     }
     private String validate(JsonNode action){

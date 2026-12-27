@@ -61,7 +61,7 @@ export function furnitureParts(template,device,windowSpan) {
     case 'table':
       for(const x of [-1,1])for(const z of [-1,1])box(3,16,3,0x404952,x*w*.39,8,z*d*.38)
       soft(w,4,d,0xd3a576,0,18,0)
-      box(w*.23,.45,d*.96,0x567b79,0,20.2,0)
+      box(w*.23,.45,d*.96,0x567b79,0,20.32,0)
       cylinder(4,2,6,0xfff2d6,23)
       break
     case 'chair':

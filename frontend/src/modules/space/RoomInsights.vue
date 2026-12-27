@@ -64,30 +64,35 @@ async function review(){
 </script>
 <template>
   <div class="insights">
-    <div class="line">
+    <div class="visual-tools">
+      <slot name="views"/>
       <select aria-label="三维热力图" v-model="metric" :disabled="open">
-        <option value="">环境热力图</option>
+        <option value="">默认视图</option>
         <option v-for="(m,k) in metrics" :key="k" :value="k">{{m[0]}}热力图</option>
       </select>
-      <button :disabled="!rooms.length" @click="toggle">{{open?'退出演练':'应急演练'}}</button>
-      <template v-if="metric">
+      <div class="tools-end">
+        <slot name="expand"/>
+        <button class="drill" :aria-expanded="open" :disabled="!rooms.length" @click="toggle">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2 21h20L12 3Z M12 9v5m0 2v2"/></svg>{{open?'退出演练':'应急演练'}}
+        </button>
+      </div>
+    </div>
+    <div class="line legend" v-if="metric">
+
         <span>{{metrics[metric][2]}}{{metrics[metric][1]}}</span>
         <i class="scale" :style="{background:'linear-gradient(90deg,'+palette.join(',')+')'}"/>
         <span>{{metrics[metric][3]}}{{metrics[metric][1]}}</span>
-        <button @click="metric=''">普通视图</button>
-      </template>
-    </div>
-    <div class="line" v-if="metric">
+
       <span class="reading" v-for="r in rows" :key="r.id" :style="{borderColor:r.color}">{{r.name}} {{r.text}}</span>
     </div>
     <section v-if="open">
       <strong>家庭应急演练</strong>　仅模拟，不控制设备或报警，路线不能用于真实疏散。
       <div class="line">
         <select aria-label="事件" :disabled="!!step" v-model="kind"><option v-for="(_,k) in scenarios" :key="k">{{k}}</option></select>
-        事发
-        <select aria-label="事发房间" :disabled="!!step" v-model="hazard"><option v-for="r in rooms" :key="r.id" :value="r.id">{{r.name}}</option></select>
-        起点
-        <select aria-label="模拟起点" :disabled="!!step" v-model="start"><option v-for="r in options" :key="r.id" :value="r.id">{{r.name}}</option></select>
+        <label>事发
+        <select aria-label="事发房间" :disabled="!!step" v-model="hazard"><option v-for="r in rooms" :key="r.id" :value="r.id">{{r.name}}</option></select></label>
+        <label>起点
+        <select aria-label="模拟起点" :disabled="!!step" v-model="start"><option v-for="r in options" :key="r.id" :value="r.id">{{r.name}}</option></select></label>
         <button v-if="!step" :disabled="!area" @click="begin">启动演练</button>
         <button v-else @click="stop">结束演练</button>
       </div>
@@ -110,4 +115,19 @@ button{color:#8f3925;background:#fff6ee}
 .reading{border-left:4px solid;padding:1px 5px}
 section{padding:10px 12px;border-left:3px solid #b05d36;background:#fbf5eb}
 p{margin-top:4px}
+.visual-tools,.tools-end{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.visual-tools{border-top:1px solid var(--line);padding:11px 0 3px}
+.tools-end{margin-left:auto}
+.visual-tools :deep(button),.visual-tools :deep(select){display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-height:35px;font:inherit;color:var(--accent);background:white;white-space:nowrap}
+.visual-tools :deep(button[aria-pressed=true]),.visual-tools :deep(button:hover){background:var(--tint)}
+.visual-tools :deep(>button:first-child){background:var(--accent);color:white}
+.tools-end button.drill{color:#a03922;background:#fff0e8;border-color:#efc8b7;font-weight:600}
+.tools-end button.drill:hover,.tools-end button.drill[aria-expanded=true]{background:#ab412a;color:white;border-color:#ab412a}
+.insights section,.legend{border-radius:8px;margin-top:8px}
+.insights section{max-height:30dvh;overflow:auto}
+@media(max-width:980px){.visual-tools,.tools-end{gap:5px}.visual-tools :deep(button),.visual-tools :deep(select){font-size:12px;padding-inline:7px}}
+@media(max-width:650px){.visual-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.tools-end{display:contents}.tools-end .drill{grid-column:span 2}.visual-tools :deep(select){width:100%;min-width:0;max-width:none}}
+.insights .line{justify-content:flex-start;gap:8px 12px}
+.insights .line label{display:flex;align-items:center;gap:6px}
+.insights .line button{margin-left:auto}
 </style>

@@ -123,10 +123,25 @@ class AssistantApi {
             out.put("answer",answer);
         }else{
             String prompt=steps.stream().map(AssistantActions.Step::label).collect(Collectors.joining("\n"));
-            if(confirm)require(prompt.equals(pending.prompt()),"设备已变化，请重新发送");
+            if(confirm){
+                require(prompt.equals(pending.prompt()),"设备已变化，请重新发送");
+                if(body.has("indices")){
+                    var indices=body.path("indices");
+                    require(indices.isArray()&&!indices.isEmpty()&&indices.size()<=steps.size(),"请选择有效操作");
+                    var chosen=new java.util.TreeSet<Integer>();
+                    for(var index:indices)require(index.isInt()&&index.intValue()>=0&&index.intValue()<steps.size()
+                        &&chosen.add(index.intValue()),"操作编号无效或重复");
+                    var subset=JsonNodeFactory.instance.arrayNode();
+                    for(var index:chosen)subset.add(pending.actions().get(index));
+                    steps=actions.validate(subset,actions.context());
+                    plan=JsonNodeFactory.instance.objectNode().set("actions",subset);
+                }
+            }
             else if(!BooleanNode.FALSE.equals(plan.get("confirm"))||steps.size()>1||steps.get(0).review()){
                 String token=UUID.randomUUID().toString();
                 session.setAttribute("aiPending",new Pending(token,System.currentTimeMillis()+90000,plan.get("actions"),prompt,question));
+                var options=out.putArray("options");
+                for(var step:steps)options.add(step.label());
                 return out.put("token",token).put("answer","请确认以下操作（90 秒内有效）\n"+prompt);
             }
             out=actions.execute(user,steps);

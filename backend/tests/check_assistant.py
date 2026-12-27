@@ -46,7 +46,14 @@ def check(model):
     assert 'robots' in model.context and 'scenes' in model.context
     second = next(d['id'] for d in model.context['devices'] if d['type']=='light' and d['id']!=light['id'])
     t.call(t.login('admin'), '/devices/'+second+'/simulator','PUT',dict(online=True,fault='超时'))
-    token = ask([dict(light,value=False),dict(light,id=second)])['token']
+    batch=[dict(light,value=False),dict(light,id=second)]
+    for invalid in [[],[0,0],[-1],[2],["1"]]:
+        send({'token':ask(batch)['token'],'indices':invalid},400)
+    pending=ask(batch)
+    assert len(pending['options'])==2
+    selected=send({'token':pending['token'],'indices':[1]})
+    assert '超时' in selected['answer'] and state()['state']['power']
+    token = ask(batch)['token']
     assert state()['state']['power']
     result = send({'token':token})
     assert result['warning'] and '超时' in result['answer'] and not state()['state']['power']

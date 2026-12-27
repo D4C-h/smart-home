@@ -127,7 +127,7 @@ function openDevice(id){
       </div>
       <h1>{{registering?'注册家庭成员':'登录家居工作台'}}</h1>
       <p v-if="registering" class="auth-hint">加入当前家庭，共享户型和设备控制权限。</p>
-      <label>账号<input v-model="username" name="username" required maxlength="24" autocomplete="username" autocapitalize="none" :placeholder="registering?'2～24 位汉字、字母、数字或下划线':'输入账号，如 admin 或 member'"></label>
+      <label>账号<input v-model="username" name="username" required maxlength="24" autocomplete="username" autocapitalize="none" :placeholder="registering?'2～24 位汉字、字母、数字或下划线':'输入账号'"></label>
       <label>密码<input type="password" name="password" required :placeholder="registering?'至少 8 位':'输入密码'" :autocomplete="registering?'new-password':'current-password'" v-model="password"></label>
       <label v-if="registering">确认密码<input type="password" required autocomplete="new-password" v-model="confirm" placeholder="再次输入密码"></label>
       <label v-if="registering&&needsInvite">家庭邀请码<input required autocomplete="off" v-model="invite" placeholder="由家庭管理员提供"></label>

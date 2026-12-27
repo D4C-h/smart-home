@@ -871,8 +871,8 @@ function deleteOpening(event) {
 </script>
 
 <template>
-  <section id="space" class="space-module" aria-label="空间与家具" @keydown.esc="cancelEditing" @keydown.delete="deleteOpening">
-    <aside class="panel catalog" aria-labelledby="catalog-heading">
+  <section id="space" class="space-module" :class="{viewing3d:volume&&!editing}" aria-label="空间与家具" @keydown.esc="cancelEditing" @keydown.delete="deleteOpening">
+    <aside v-show="!volume||editing" class="panel catalog" aria-labelledby="catalog-heading">
       <button v-if="role==='admin' && editing" type="button" class="room-tool" :draggable="canEdit" :disabled="!canEdit"
         :aria-pressed="placement?.kind === 'room'" @click="togglePlacement('room')"
         @dragstart="beginPaletteDrag($event, 'room')" @dragend="endPaletteDrag">
@@ -909,6 +909,7 @@ function deleteOpening(event) {
     </aside>
 
     <div class="panel floorplan" aria-labelledby="plan-heading">
+      <div class="plan-top">
       <div class="panel-heading">
         <div>
           <h2 id="plan-heading">{{volume?(editing?'三维编辑':'三维户型'):'户型平面图'}}</h2>
@@ -921,15 +922,17 @@ function deleteOpening(event) {
           <button type="button" aria-label="适应画布" @click="zoom = 100"><AppIcon name="fit" /></button>
         </div>
       </div>
-      <PhotoImport v-if="importing && role==='admin'" @close="importing=false" @apply="importPhoto"/>
       <div class="controls primary-actions">
         <button v-if="role==='admin'" type="button" :class="editing?'exit-edit-button':'save-layout-button'" :disabled="saving"
           @click="toggleEditing">{{editing?'退出编辑':'编辑布局'}}</button>
         <button v-if="role==='admin'" :disabled="saving||conflict" @click="importing=true">图片导入</button>
-        <button @click="volume=!volume;cancelEditing()">{{volume?'二维户型':'三维漫游'}}</button>
+        <button @click="volume=!volume;cancelEditing()">{{volume?'二维户型':'三维户型'}}</button>
         <button v-if="robotVisible" :disabled="robotBusy || robotState.status==='归位中' || (unsaved && !cleaning)" @click="toggleRobot()">{{robotLabel(robotState,'启动扫地机器人')}}</button>
         <button v-if="robotVisible && (cleaning || canResume(robotState))" :disabled="robotBusy" @click="toggleRobot(true)">归位</button>
       </div>
+      </div>
+      <PhotoImport v-if="importing && role==='admin'" @close="importing=false" @apply="importPhoto"/>
+
       <div v-if="role==='admin'&&(editing||unsaved)" class="layout-save">
         <button v-if="editing" type="button" class="save-layout-button" :disabled="!unsaved || conflict || saving || !!move || !!rectangle || nativeDrag"
           @click="saveLayout">{{submitting?'正在保存…':'保存布局'}}</button>
@@ -1020,7 +1023,7 @@ function deleteOpening(event) {
         <button type="button" :disabled="saving" @click="removeSelected">{{ selectedRoom ? '移除房间' : selectedDoor ? '移除房门' : selectedEntrance ? '移除入户门' : selectedWindow ? '移除窗户' : selectedWall ? '移除墙体' : '移除家具' }}</button>
         <button type="button" class="selection-done" @click="cancelEditing">完成</button>
       </div>
-      <div class="plan-footer">
+      <div v-if="!volume" class="plan-footer">
         <span class="plan-legend">
           <span v-if="windows.length"><i class="legend-window"></i>窗户</span>
           <span v-if="entrance"><i class="legend-entrance"></i>入户门</span>
@@ -1171,4 +1174,13 @@ function deleteOpening(event) {
 .floorplan .plan-stage{border-radius:6px;margin:6px 0 12px}
 .floorplan .plan-warning{background:#fcf6ec;border-left:2px solid #bc9159;border-radius:2px}
 @media(min-width:1101px){.floorplan{min-height:calc(100dvh - 112px)}}
+
+.space-module.viewing3d{grid-template-columns:minmax(0,1fr)}
+.floorplan{min-width:0}
+.plan-top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 18px;margin-bottom:12px}
+.plan-top .panel-heading{flex:1;min-width:min(100%,290px);flex-wrap:wrap}
+.plan-top .primary-actions{margin:0;flex-wrap:wrap;overflow:visible}
+.plan-top .primary-actions button{padding:7px 10px}
+.viewing3d .floorplan{min-height:max(510px,calc(100dvh - 112px))}
+@media(max-width:740px){.viewing3d .floorplan{min-height:0}.plan-top .primary-actions{gap:5px}.plan-top .primary-actions button{font-size:12px;padding:7px}}
 </style>

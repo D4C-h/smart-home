@@ -71,6 +71,11 @@ export function interiorAssets(redraw){
       if(!mesh.isMesh)return
       mesh.userData.sharedGeometry=true
       mesh.material=mesh.material.clone()
+      if(type==='table'){
+        for(const tex of [mesh.material.map,mesh.material.normalMap,mesh.material.roughnessMap]){
+          if(tex)tex.anisotropy=8
+        }
+      }
       if(type==='sofa')mesh.material.color.setRGB(2.4,5.6,5.3)
       mesh.castShadow=mesh.receiveShadow=true
       register(mesh)

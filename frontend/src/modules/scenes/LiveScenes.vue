@@ -85,6 +85,13 @@ function deviceName(id){
           <button class="primary-button" :disabled="busy||!s.enabled" @click="launch(s.id,false)">执行</button>
           <button v-if="role==='admin'" @click="editScene(s)">配置</button>
         </div>
+        <div v-if="!editor&&!run&&s.actions.length" class="scene-outline">
+          <div v-for="(a,i) in s.actions.slice(0,3)" :key="i">
+            <span>{{deviceName(a.deviceId)}}</span>
+            <b>{{a.delay?'延时 '+a.delay+' 秒 · ':''}}{{a.smart?'智能调节':a.adaptive?'季节调温':(labels[a.capability]||a.capability)+' '+display(a.value)}}</b>
+          </div>
+          <small v-if="s.actions.length>3">另有 {{s.actions.length-3}} 项，预演查看全部</small>
+        </div>
       </article>
     </div>
     <form v-if="editor" ref="sceneEditor" class="panel-inset scene-editor" @submit.prevent="saveScene">
@@ -166,4 +173,8 @@ function deviceName(id){
 .scene-step-status.failed {color:#805137;}
 .scene-step-reason {grid-column:1 / -1;}
 .scene-result li button {justify-self:start;}
+.scene-outline{flex-basis:100%;border-top:1px solid var(--line);padding-top:5px;font-size:13px;color:var(--muted)}
+.scene-outline div{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:4px 0;overflow-wrap:anywhere}
+.scene-outline b{font-weight:500;color:var(--accent);text-align:right}
+.scene-card .panel-actions{margin-left:auto}
 </style>

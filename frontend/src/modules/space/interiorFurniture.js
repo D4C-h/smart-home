@@ -46,7 +46,7 @@ export function furnish(group,item,template,device,window,assets,register,decor,
         stem.rotation.z=(1-i)*.24
         add(new THREE.SphereGeometry(1.7,10,8),[0xe9aa64,linen,0xb66343][i],-w*.22+(i-1)*2,y+21-i,0)
       }
-      for(let i=0;i<2;i++)box(10,.9,7,i?linen:0x375850,w*.19,y+.46+i,1).rotation.y=.14*i
+      for(let i=0;i<2;i++)box(10,.9,7,i?linen:0x375850,w*.19,y+.6+i,1).rotation.y=.14*i
     }
     return true
   }
@@ -54,8 +54,8 @@ export function furnish(group,item,template,device,window,assets,register,decor,
     // The original double bed runs along X, the single bed along Z.
     const a=Math.min(w,d),b=Math.max(w,d)
     if(w>d)group.rotation.y+=Math.PI/2
-    oak(a,12,b,wood,0,8,0,2)
-    box(a,45,5,0xa9907b,0,23,-b/2+2.5,2)
+    oak(a-.4,12,b-5.5,wood,0,8,2.75,2)
+    box(a,45,5,0xa9907b,0,23,-b/2+2.8,2)
     for(let i=0;i<6;i++)box(a/6-.25,34,4,0xd7bda0,(i-2.5)*a/6,28,-b/2+5,1.9)
     box(a*.94,9,b-8,linen,0,18,3,4)
     for(const side of (a<50?[0]:[-1,1])){

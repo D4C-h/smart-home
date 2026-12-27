@@ -67,6 +67,7 @@ export async function refresh() {
   const current = ++generation
   const next = await api('/workspace')
   if (current !== generation || !role.value) return
+  if(next.currentRole) role.value=next.currentRole
   Object.assign(furnitureCatalog, next.catalog)
   changes(next,home.value)
   home.value = next

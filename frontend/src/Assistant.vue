@@ -6,6 +6,7 @@ import recorderUrl from './shared/recorder-worklet.js?url'
 const props=defineProps({open:Boolean})
 const emit=defineEmits(['close'])
 const text=ref(''),messages=ref([]),busy=ref(''),token=ref(''),list=ref(null)
+const options=ref([]),indices=ref([])
 let stream,context,recorder,disposed=false,deadline
 const speaking=ref(null)
 let player
@@ -37,16 +38,18 @@ function fail(e){
 }
 async function send(confirm=false){
   if(busy.value||(!confirm&&!text.value.trim()))return
-  const body=confirm?{token:token.value}:{text:text.value.trim()}
-  add(confirm?'确认执行':body.text,true)
+  const body=confirm?{token:token.value,...(options.value.length?{indices:indices.value}:{})}:{text:text.value.trim()}
+  add(confirm?'确认执行 '+indices.value.length+' 项':body.text,true)
   token.value=''
   text.value=''
   busy.value=confirm?'正在执行':'正在理解…'
   try{
     const out=await api('/ai/chat','POST',body)
     if(disposed)return
-    add(out.answer)
-    messages.value.at(-1).readable=true
+    options.value=out.options||[]
+    indices.value=options.value.map((_,i)=>i)
+    add(out.token&&options.value.length?'请选择要执行的操作（90 秒内有效）':out.answer)
+    messages.value.at(-1).readable=!out.token
     token.value=out.token||''
     if('warning' in out){
       notify('AI 管家 · '+out.answer,out.warning)
@@ -115,16 +118,21 @@ async function record(){
     <p>文字和必要的家居状态将交给百炼处理。录音最长 30 秒，转写后可修改再发送。</p>
     <div ref="list" class="messages" aria-live="polite">
       <p v-if="!messages.length">可以问我哪些设备开着，或说“打开客厅的灯”。</p>
-      <div v-for="(m,i) in messages" :key="i" :class="{mine:m.mine}">{{m.content}}<button
-        v-if="m.readable&&m.content.length<=500" class="speak" :disabled="!!busy||!!speaking&&speaking!==m"
-        @click="speak(m)">{{speaking===m?'停止朗读':'朗读'}}</button></div>
+      <div v-for="(m,i) in messages" :key="i" :class="{mine:m.mine}">
+        <div class="bubble">{{m.content}}</div>
+        <button v-if="m.readable&&m.content.length<=500" class="speak" :disabled="!!busy||!!speaking&&speaking!==m"
+          :aria-label="speaking===m?'停止朗读':'朗读'" :title="speaking===m?'停止朗读':'朗读'" @click="speak(m)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path v-if="speaking===m" d="M6 6h12v12H6z" fill="currentColor"/><path v-else d="M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8 M19 5q7 7 0 14"/></svg>
+        </button>
+      </div>
+      <div v-if="token" class="choices"><label v-for="(option,i) in options" :key="i"><input type="checkbox" v-model="indices" :value="i"><span>{{option}}</span></label></div>
       <p v-if="busy">{{busy}}</p>
     </div>
-    <div v-if="token" class="panel-actions"><button class="primary-button" @click="send(true)">确认执行</button><button @click="token='';add('已取消')">取消</button></div>
+    <div v-if="token" class="panel-actions"><button class="primary-button" @click="send(true)" :disabled="options.length>0&&!indices.length">确认执行（{{indices.length}}）</button><button @click="token='';add('已取消')">取消</button></div>
     <form v-else @submit.prevent="send()">
       <input v-model="text" maxlength="500" :disabled="!!busy" placeholder="输入需求或点击录音" aria-label="管家指令">
-      <button type="button" :disabled="!!busy&&busy!=='录音中'" @click="record">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg>{{busy==='录音中'?'停止':'录音'}}
+      <button type="button" :disabled="!!busy&&busy!=='录音中'" :aria-label="busy==='录音中'?'停止录音':'录音'" :title="busy==='录音中'?'停止录音':'录音'" @click="record">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg>{{busy==='录音中'?'停止':''}}
       </button>
       <button class="primary-button" :disabled="!!busy||!text.trim()">发送</button>
     </form>
@@ -133,9 +141,12 @@ async function record(){
 <style scoped>
 .chat{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:14px;height:min(570px,75dvh)}
 .messages{overflow:auto;display:flex;flex-direction:column;gap:12px}
-.messages .speak{margin-left:8px;color:var(--accent);border:0;background:transparent;min-height:0;padding:2px;font-size:12px}
-.messages div{align-self:flex-start;border-radius:12px 12px 12px 2px;padding:10px 13px;background:#eff4f7;max-width:92%;white-space:pre-line;font-size:14px}
-.messages .mine{align-self:flex-end;background:var(--tint);border-radius:12px 12px 2px;color:var(--accent)}
+.messages .speak{margin:4px 0 0;color:var(--accent);border:0;background:transparent;min-height:0;padding:2px;font-size:12px}
+.messages>div{align-self:flex-start;max-width:92%}.bubble{border-radius:12px 12px 12px 2px;padding:10px 13px;background:#eff4f7;white-space:pre-line;font-size:14px}
+.messages .mine{align-self:flex-end}.mine .bubble{background:var(--tint);border-radius:12px 12px 2px;color:var(--accent)}
 form{display:flex;gap:6px}
 svg{vertical-align:middle}
+.chat .choices label{display:flex;align-items:center;gap:8px;padding:8px;background:var(--tint);margin:4px 0;border-radius:8px;cursor:pointer}
+.chat .choices input{width:16px;height:16px;flex:none;accent-color:var(--accent)}
+.messages>div{flex-shrink:0}
 </style>
