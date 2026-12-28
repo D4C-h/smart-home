@@ -1,7 +1,7 @@
 <script setup>
 import {computed,ref,watch} from 'vue'
 import {home,role,selected,api,act,refresh,labels,display,controls,robotBusy,robotCommand} from '../../shared/home.js'
-import { robotLabel, canResume } from '../space/robotMotion.js'
+import { robotLabel, canResume, canClearTrail } from '../space/robotMotion.js'
 import {notify} from '../../shared/notices.js'
 import TemperatureTrend from './TemperatureTrend.vue'
 defineProps({layoutDirty:Boolean,inline:Boolean})
@@ -17,6 +17,20 @@ watch([selected,()=>d.value?.statusVersion],async([id],previous)=>{
   const rows=await act(()=>api('/devices/'+id+'/state-logs'))
   if(selected.value===id)logs.value=rows||[]
 },{immediate:true})
+const rating=computed(()=>home.value?.ratedWatts?.[selected.value])
+const watts=ref(),savingRating=ref(false)
+watch([selected,rating],()=>watts.value=rating.value,{immediate:true})
+async function saveRating(){
+ const id=selected.value
+ savingRating.value=true
+ try{
+  await act(async()=>{
+   await api('/devices/'+encodeURIComponent(id)+'/rating','PUT',{watts:watts.value})
+   notify('参考功率已保存')
+   await refresh()
+  })
+ }finally{savingRating.value=false}
+}
 const roomIds=ref([])
 watch(selected,()=>roomIds.value=[])
 watch(()=>home.value.layout.version,()=>{
@@ -65,6 +79,12 @@ async function simulate(mode){await act(async()=>{await api('/devices/'+selected
       <p v-if="home.activeScene?.devices?.[selected]" class="device-receipt">
         {{home.activeScene.name}} · {{current.manualUntil>home.serverTime && current.manualUntil-300000>home.activeRun?.startedAt?'手动优先':home.activeScene.devices[selected]==='smart'?'智能调节':'场景接管，自动规则已暂停'}}
       </p>
+      <form v-if="rating!=null && role==='admin'" class="device-setting rating" @submit.prevent="saveRating">
+        <label>参考功率 (W)<strong>当前 {{rating}} W</strong></label>
+        <input aria-label="参考功率" type="number" step="0.1" min="0" max="100000" required v-model.number="watts">
+        <button :disabled="savingRating||watts===rating">保存功率</button>
+      </form>
+      <p v-else-if="rating!=null" class="device-receipt">参考功率 {{rating}} W</p>
       <template v-if="robot">
         <div class="device-meta">
           <span><i class="status-dot" aria-hidden="true"></i>{{robot.status || '待机'}}</span>
@@ -86,7 +106,7 @@ async function simulate(mode){await act(async()=>{await api('/devices/'+selected
               <button v-if="cleaning || canResume(robot)" :disabled="robotBusy" @click="act(()=>robotCommand(selected,'dock'))">归位</button>
             </div>
           </div>
-          <div v-if="robot.status==='已完成' && !robot.routeStale && !robot.trailCleared" class="device-setting">
+          <div v-if="canClearTrail(robot)" class="device-setting">
             <span>清扫轨迹</span>
             <button class="robot-action" :disabled="robotBusy" @click="act(()=>robotCommand(selected,'clear'))">清除轨迹</button>
           </div>
@@ -153,4 +173,5 @@ async function simulate(mode){await act(async()=>{await api('/devices/'+selected
 .device-history .panel-fields {margin:12px 0 9px;}
 .device-history-chart {display:block;width:100%;height:80px;margin-bottom:8px;}
 .simulator-field {padding-top:10px;border-top:1px solid var(--line);}
+.device-setting.rating{margin:12px 0;grid-template-columns:minmax(0,1fr) 90px auto}
 </style>

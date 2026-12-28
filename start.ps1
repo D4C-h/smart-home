@@ -71,7 +71,7 @@ if (!(Test-HomePort 8080)) {
 if (!(Test-HomePort 5173)) {
     Push-Location frontend
     try { if (!(Test-Path node_modules/vite)){npm.cmd ci;if($LASTEXITCODE){throw 'npm ci failed'}}
-        Start-Process node -ArgumentList @('node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','5173','--strictPort') -WorkingDirectory (Get-Location).Path -WindowStyle Hidden
+        Start-Process node -ArgumentList @('node_modules/vite/bin/vite.js','../frontend-next','--host','127.0.0.1','--port','5173','--strictPort') -WorkingDirectory (Get-Location).Path -WindowStyle Hidden
     } finally {Pop-Location}
 }
 foreach ($endpoint in '8080/api/session','5173/','5173/api/session') {

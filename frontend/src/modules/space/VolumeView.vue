@@ -18,7 +18,7 @@ import {floorLevel,furnitureParts} from './furnitureModel.js'
 import { layoutDoors, entranceOpening, layoutWindows, exteriorWalls, wallPieces } from './doors.js'
 import { curtainAnchor, curtainType } from './curtains.js'
 
-const props = defineProps({layout:{type:Object,required:true},editable:Boolean,placing:Boolean,placingCurtain:Boolean,selection:Object,overlapIds:Set})
+const props = defineProps({layout:{type:Object,required:true},editable:Boolean,previewOnly:Boolean,placing:Boolean,placingCurtain:Boolean,selection:Object,overlapIds:Set})
 const emit = defineEmits(['open-device','select-robot','move','pointer-move','pointer-up','pointer-cancel','place','drag-over','drop','clear-preview'])
 const host = ref(null)
 const webgl=ref(false)
@@ -181,7 +181,7 @@ function addFurniture(room, item, template, device, window) {
   model.add(group)
   if(item.type===robotType && !props.editable)robotModels.set(item.id,group)
   const interactiveId=device?.id || (item.type===robotType?item.id:undefined)
-  const visual=item.type===robotType?{active:home.value.robots?.[item.id]?.status==='清扫中'}:device
+  const visual=item.type===robotType?{active:!props.previewOnly && !props.editable && home.value.robots?.[item.id]?.status==='清扫中'}:device
   if(assets){
     const register=mesh=>{
       if(interactiveId){mesh.userData.id=interactiveId;targets.push(mesh)}
@@ -472,7 +472,7 @@ watch(()=>props.layout.rooms.map(r=>r.id).join(','),()=>{
   if(!props.layout.rooms.some(r=>r.id===focus.value))focus.value=''
 })
 watch(()=>props.placing,placing=>{if(placing)orbitOnly.value=false})
-watch(() => JSON.stringify([props.layout,props.editable,props.selection,[...(props.overlapIds||[])].filter(id=>typeof id==='string'),home.value?.catalog,home.value?.devices.map(d=>[d.id,d.statusVersion,d.online]),
+watch(() => JSON.stringify([props.layout,props.editable,props.previewOnly,props.selection,[...(props.overlapIds||[])].filter(id=>typeof id==='string'),home.value?.catalog,home.value?.devices.map(d=>[d.id,d.statusVersion,d.online]),
   Object.entries(home.value?.robots||{}).map(([id,job])=>[id,job.routeStale,job.status])]),draw)
 onBeforeUnmount(() => { stopWalk?.();window.removeEventListener('keydown',collapse);observer?.disconnect();clearModel();assets?.dispose();scene?.children.forEach(light=>light.shadow?.dispose());controls?.dispose();renderer?.dispose?.() })
 </script>

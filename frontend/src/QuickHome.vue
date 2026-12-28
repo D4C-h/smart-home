@@ -118,7 +118,7 @@ async function run(sceneId){
   </div>
   <details v-if="energy?.devices" class="meter panel">
     <summary>今日用电估算 <strong>{{kwh(energy.wh)}}</strong><small>当前功率　{{energy.watts}} W</small></summary>
-    <p>按参考功率约每 5 秒采样，插座按 100 W 估算，仅供演示。</p>
+    <p>按参考功率约每 5 秒采样，可在设备详情调整功率，仅供演示。</p>
     <div v-for="[id,row] in consumers" :key="id" class="consumer">
       <span>{{roomName(controls.find(d=>d.id===id)?.roomId)}} {{row.name}}</span>
       <progress :value="row.wh" :max="energy.wh||1"/><span>{{row.watts}} W · {{kwh(row.wh)}}</span>
