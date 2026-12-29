@@ -134,6 +134,13 @@ export function buildInterior({layout,devices,model,assets,openings,windows,mark
     markEditable(glass,'window',win.id)
     glass.userData.window=win
     windowTargets.push(glass)
+    // Keep the open half clickable after the glass slides aside.
+    if(win.open && !editing){
+      const opening=box(g,w/4,73,0,w/2,77,1,0xffffff,false)
+      opening.visible=false
+      opening.userData.window=win
+      windowTargets.push(opening)
+    }
   }
   for(const door of openings){
     const w=Math.hypot(door.x2-door.x1,door.y2-door.y1)

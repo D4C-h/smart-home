@@ -232,7 +232,7 @@ watch(() => routeDraft.value ? JSON.stringify(routeDraft.value) : '',(serialized
 })
 
 const instructions = computed(() => {
-  if (!editing.value) return '单击设备切换开关 · 双击设备打开控制面板 · '+(volume.value?'拖动旋转，滚轮缩放':'单击房间查看环境')
+  if (!editing.value) return '单击设备或窗户切换开关 · 双击设备打开控制面板 · '+(volume.value?'拖动旋转，滚轮缩放':'单击房间查看环境')
   if (editing.value && placement.value?.type === curtainType) return curtainPlacementMessage
   if (notice.value) return notice.value
   if (volume.value) return placement.value ? '在三维图上点击房间放置' : '左键拖动物件，右键拖动或拖拽空白处旋转'
@@ -400,6 +400,21 @@ function addRoom(candidate) {
 }
 
 const clicks = new Map()
+const pendingWindows=new Set()
+async function toggleWindow(id) {
+  if (editing.value || unsaved.value || !home.value || pendingWindows.has(id)) return
+  const open=!home.value.env.openWindows?.includes(id)
+  pendingWindows.add(id)
+  try {
+    await api('/windows/'+encodeURIComponent(id),'PUT',{open})
+    await refresh()
+    notify(open?'窗户已打开':'窗户已关闭')
+  } catch (e) {
+    notify(e.message,true)
+  } finally {
+    pendingWindows.delete(id)
+  }
+}
 const switching = new Set()
 function cancelClicks() {
   clicks.forEach(timer=>clearTimeout(timer))
@@ -1022,7 +1037,7 @@ function deleteOpening(event) {
         :placing="!!placement" :placing-curtain="placement?.type===curtainType" :selection="selection" :overlap-ids="volumeOverlapIds"
         @move="startMove" @pointer-move="previewPointer" @pointer-up="finishMove" @pointer-cancel="cancelMove"
         @place="placeAt" @drag-over="previewDrop" @drop="dropTemplate" @clear-preview="draft=null"
-        @device-click="clickDevice"/>
+        @window-click="toggleWindow" @device-click="clickDevice"/>
       <div v-else class="plan-stage" :class="{ 'is-placing': placement || tool, 'is-moving': move, 'is-drawing-room': tool==='rectangle' }"
         @dragover="previewDrop" @drop="dropTemplate" @dragleave.self="draft = null"
         @pointerdown.capture="startRectangle"
@@ -1033,7 +1048,7 @@ function deleteOpening(event) {
             :openings="openings" :entrance="entrance" :windows="windows" :door-preview="doorPreview" :wall-preview="wallPreview"
             :preview-only="unsaved" :editable="canEdit" :selection="selection" :draft="draft" :active-robot-id="activeRobot?.id"
             :overlap-ids="overlapIds" :preview-overlap="overlapIds.has(move?.original.id || previewFurnitureId)"
-            @select="select" @move="startMove" @device-click="clickDevice" @open-device="openDevice" @select-robot="openRobot"/>
+            @select="select" @move="startMove" @window-click="toggleWindow" @device-click="clickDevice" @open-device="openDevice" @select-robot="openRobot"/>
         </div>
       </div>
       <p v-if="(draft?.valid===false && draft.message) || roomError" class="plan-warning plan-error" role="alert">
