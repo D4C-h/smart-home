@@ -27,7 +27,7 @@ const props = defineProps({
   selection: { type: Object, default: null },
   draft: { type: Object, default: null },
 })
-defineEmits(['open-room','select', 'move', 'open-device','select-robot'])
+defineEmits(['device-click','open-room','select', 'move', 'open-device','select-robot'])
 
 const drawing = ref(null)
 const openingMarks = computed(() => props.entrance ? [...props.openings,{...props.entrance,id:'entrance'}] : props.openings)
@@ -164,8 +164,7 @@ defineExpose({toCanvasPoint,captureCoordinates})
       :data-covered-window-id="item.window?.id"
       :transform="'translate(' + item.left + ' ' + item.top + ') rotate('+(item.angle||0)+')'"
       @pointerdown.stop="$emit('move', 'furniture', item.id, $event)"
-      @click="item.type===robotType&&$emit('select-robot',item.id)"
-      @dblclick.stop="$emit('open-device',item.id)"
+      @click="!previewOnly && !editable && (devices[item.id] || item.type===robotType) && $emit('device-click',item.id)"
       @keydown.enter.prevent.stop="editable?$emit('select','furniture',item.id):item.type===robotType?$emit('select-robot',item.id):$emit('open-device',item.id)"
       @keydown.space.prevent.stop="editable?$emit('select','furniture',item.id):item.type===robotType?$emit('select-robot',item.id):$emit('open-device',item.id)">
       <title>{{item.name||item.template.name}}{{item.window?' · '+roomsById.get(item.window.roomId)?.name+'窗户':''}}{{devices[item.id] ? ' · '+deviceStatus(devices[item.id]).join(' · '):''}}</title>
@@ -183,7 +182,7 @@ defineExpose({toCanvasPoint,captureCoordinates})
       </g>
       <g :transform="'translate('+robot.pos.x+' '+robot.pos.y+') rotate('+robot.pos.angle+')'" role="button" tabindex="0"
         aria-label="选中扫地机器人" :aria-pressed="robot.id===activeRobotId"
-        @click="$emit('select-robot',robot.id)" @keydown.enter.prevent="$emit('select-robot',robot.id)" @keydown.space.prevent="$emit('select-robot',robot.id)">
+        @click="!previewOnly && !editable && $emit('device-click',robot.id)" @keydown.enter.prevent="$emit('select-robot',robot.id)" @keydown.space.prevent="$emit('select-robot',robot.id)">
         <title>扫地机器人 · {{robot.state.status}} · 电量 {{robot.state.battery}}%</title>
         <circle r="8" :fill="robot.id===activeRobotId?'#165940':'#476579'" stroke="#fff" stroke-width="1.5"/>
         <path d="M-2 -3 L3 0 L-2 3" fill="none" stroke="#fff" stroke-width="1.5"/>
