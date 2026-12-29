@@ -1,0 +1,15 @@
+**
+!frontend/
+!frontend/package*.json
+!frontend/nginx.conf
+!frontend/src/
+!frontend/src/**
+!frontend/public/
+!frontend/public/**
+!frontend-next/
+!frontend-next/*.vue
+!frontend-next/*.css
+!frontend-next/*.js
+!frontend-next/*.mjs
+!frontend-next/index.html
+!frontend-next/modern-home.jpg

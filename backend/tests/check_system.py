@@ -312,6 +312,9 @@ def checks():
         if docked["status"]=="已归位":break
         time.sleep(.15)
     assert docked["status"]=="已归位" and docked["cursor"]==0 and docked["route"][0]==started["route"][0]
+    assert not docked["trailCleared"] and docked["cleanedTrail"]==returning["cleanedTrail"]
+    cleared=call(member,"/robot/"+docked["furnitureId"]+"/trail","DELETE")
+    assert cleared["trailCleared"] and "cleanedTrail" not in cleared and cleared["status"]=="已归位"
     assert call(member,"/robot","POST",dict(allRooms=False))["cursor"]==0
     other=dict(id="another-cleaner",type="cleaningRobot",roomId="office",x=55,y=42)
     duplicate=dict(plan,furniture=plan["furniture"]+[other])

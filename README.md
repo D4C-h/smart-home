@@ -135,7 +135,7 @@ bash start.sh
 .\start.ps1
 ```
 
-打开 [http://127.0.0.1:5173/](http://127.0.0.1:5173/)。`.runtime/accounts.json` 中的 `admin` 和 `member` 字段是对应账号的密码。后端监听 `8080`，前端通过 `/api` 代理访问。脚本会优先使用检测到的本地 MySQL，或使用后端默认的 H2 文件数据库。
+默认启动新版栖居界面（`frontend-next`），打开 [http://127.0.0.1:5173/](http://127.0.0.1:5173/)。`.runtime/accounts.json` 中的 `admin` 和 `member` 字段是对应账号的密码。后端监听 `8080`，前端通过 `/api` 代理访问。脚本会优先使用检测到的本地 MySQL，或使用后端默认的 H2 文件数据库。
 
 ## 技术与目录
 

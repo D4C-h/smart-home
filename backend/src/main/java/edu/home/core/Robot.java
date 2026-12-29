@@ -28,6 +28,16 @@ public final class Robot {
         var route=job.withArray("route");
         int index=job.path("index").asInt();
         double fraction=job.path("cursor").asDouble(index)-index;
+        // Keep the cleaned prefix before replacing the route with the shorter return path.
+        var trail=job.putArray("cleanedTrail");
+        for(int i=0;i<=index;i++)trail.add(route.get(i));
+        if(fraction>0 && index+1<route.size()){
+            var tip=trail.addObject();
+            for(String axis:List.of("x","y")){
+                double a=route.get(index).path(axis).asDouble();
+                tip.put(axis,a+fraction*(route.get(index+1).path(axis).asDouble()-a));
+            }
+        }
         Map<JsonNode,Integer> lastVisit=new HashMap<>();
         for(int i=0;i<=index;i++)lastVisit.put(route.get(i),i);
         var path=route.arrayNode();

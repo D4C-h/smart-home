@@ -7,7 +7,7 @@ import { wallPieces } from './doors.js'
 import { curtainAnchor, curtainType } from './curtains.js'
 
 import {home,selected,deviceStatus} from '../../shared/home.js'
-const devices=computed(()=>Object.fromEntries(home.value.devices.map(d=>[d.id,d])))
+const devices=computed(()=>props.previewOnly?{}:Object.fromEntries(home.value.devices.map(d=>[d.id,d])))
 const props = defineProps({
   walls: Array,
   editable: Boolean,
@@ -47,7 +47,7 @@ const trailCache=new WeakMap()
 function trailPoints(state,index){
   const cached=trailCache.get(state)
   if(cached?.index===index)return cached.points
-  const points=state.route.slice(0,index+1).map(p=>p.x+','+p.y).join(' ')
+  const points=(state.cleanedTrail ?? state.route.slice(0,index+1)).map(p=>p.x+','+p.y).join(' ')
   trailCache.set(state,{index,points})
   return points
 }
@@ -179,7 +179,7 @@ defineExpose({toCanvasPoint,captureCoordinates})
     <g v-for="robot in movingRobots" :key="robot.id" class="moving-robot" :data-robot-id="robot.id">
       <g v-if="!robot.state.trailCleared" fill="none" :stroke="robot.id===activeRobotId?'#428e78':'#859ba8'" stroke-width="2" pointer-events="none">
         <polyline :points="trailPoints(robot.state,robot.pos.index)"/>
-        <line :x1="robot.state.route[robot.pos.index].x" :y1="robot.state.route[robot.pos.index].y" :x2="robot.pos.x" :y2="robot.pos.y"/>
+        <line v-if="!robot.state.cleanedTrail" :x1="robot.state.route[robot.pos.index].x" :y1="robot.state.route[robot.pos.index].y" :x2="robot.pos.x" :y2="robot.pos.y"/>
       </g>
       <g :transform="'translate('+robot.pos.x+' '+robot.pos.y+') rotate('+robot.pos.angle+')'" role="button" tabindex="0"
         aria-label="选中扫地机器人" :aria-pressed="robot.id===activeRobotId"

@@ -169,10 +169,30 @@ public class Workspace {
         var single=placed.size()==1?robots.get(placed.get(0).path("id").asText()):null;
         s.set("robot",single!=null?single:r.object());
         s.set("energy",r.get("energy"));
-        s.put("serverTime",now());s.set("devices",json.valueToTree(r.list("dev:")));s.set("scenes",json.valueToTree(r.list("scene:")));return s;
+        var settings=r.get("ratedWatts");
+        var ratings=s.putObject("ratedWatts");
+        var devices=r.list("dev:");
+        for(var item:devices){
+            String id=item.path("id").asText();
+            ratings.put(id,Energy.rating(settings,id,item.path("type").asText()));
+        }
+        for(var item:placed){
+            String id=item.path("id").asText();
+            ratings.put(id,Energy.rating(settings,id,Robot.TYPE));
+        }
+        s.put("serverTime",now());s.set("devices",json.valueToTree(devices));s.set("scenes",json.valueToTree(r.list("scene:")));return s;
     }
     @Transactional(readOnly=true)
     public List<TemperatureSample> temperatureHistory(String id,int minutes){return temperature.history(id,minutes);}
+    public void setRating(String id,JsonNode watts){
+        lock();
+        require(!r.get("dev:"+id).isEmpty() || Robot.items(r.get("layout")).stream()
+            .anyMatch(item->id.equals(item.path("id").asText())),"设备不存在");
+        double value=watts.asDouble();
+        require(watts.isNumber() && value>=0 && value<=100000 && value*10==Math.rint(value*10),
+            "参考功率应为 0～100000 W，最多一位小数");
+        r.put("ratedWatts",r.get("ratedWatts").put(id,value));
+    }
     public ObjectNode layout(ObjectNode plan){
         lock();var old=r.get("layout");int v=old.path("version").asInt();
         if(plan.path("version").asInt()!=v)throw new ResponseStatusException(HttpStatus.CONFLICT,"图纸已被修改，请重新加载");
@@ -192,6 +212,12 @@ public class Workspace {
                 "物品的新类型不支持场景「"+scene.path("name").asText()+"」的动作");
         }
         boolean geometryChanged=!RobotGeometry.matches(old,plan,catalog);
+        var settings=r.get("ratedWatts");
+        for(var item:old.path("furniture")){
+            String id=item.path("id").asText();
+            if(!furniture.containsKey(id)||!item.path("type").equals(furniture.get(id).path("type")))settings.remove(id);
+        }
+        r.put("ratedWatts",settings);
         reconcileRobots(old,plan,geometryChanged);
         plan.put("version",v+1);r.put("layout",plan);c.sync(plan);rooms.sync(plan);return plan;
     }
@@ -283,8 +309,9 @@ public class Workspace {
         require(!id.isBlank()&&Robot.item(r.get("layout"),id)!=null,"扫地机器人不存在");
         String key="robot:"+id;
         var current=r.get(key);
-        require("已完成".equals(current.path("status").asText())&&!current.path("routeStale").asBoolean(),
-            "只能清除已完成的清扫轨迹");
+        require(Set.of("已完成","已归位").contains(current.path("status").asText())&&!current.path("routeStale").asBoolean(),
+            "请在清扫完成或归位后清除轨迹");
+        current.remove("cleanedTrail");
         current.put("trailCleared",true);
         r.put(key,current);
         return current;
@@ -441,7 +468,7 @@ public class Workspace {
         cursor=Math.max(0,Math.min(last,cursor+elapsed*speed/1000.0));
         robot.put("cursor",cursor).put("index",(int)cursor).put("motionAt",time).put("speed",speed);
         if(!returning)robot.put("battery",100-(int)(30*cursor/Math.max(1,last)));
-        if(returning && cursor==0)robot.put("status","已归位").put("speed",0).put("trailCleared",true);
+        if(returning && cursor==0)robot.put("status","已归位").put("speed",0).put("trailCleared",robot.path("cleanedTrail").size()<2);
         if(!returning && cursor==last){
             robot.put("status","已完成").put("speed",0);
             var history=robot.withArray("history");
