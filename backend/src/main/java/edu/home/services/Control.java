@@ -81,6 +81,8 @@ class Control {
                 if(input.get("value").asBoolean())d.put("doorOpenedAt",now());
                 else d.remove("doorOpenedAt");
             }
+            if("opening".equals(cap) && d.path("state").path(cap).asDouble()!=input.path("value").asDouble())
+                d.put("movingUntil",now()+5000);
             ((ObjectNode)d.get("state")).set(cap,input.get("value"));
             if("power".equals(cap)&&input.path("value").asBoolean())restoreLight(d);
             d.put("statusVersion",d.path("statusVersion").asLong()+1).put("updatedAt",now());

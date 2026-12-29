@@ -1,6 +1,10 @@
 import { computed, shallowRef, watch } from 'vue'
 import { home } from '../../shared/home.js'
 
+export function canClearTrail(job) {
+  return ['已完成','已归位'].includes(job.status) && !job.routeStale && !job.trailCleared
+}
+
 export function canResume(job) {
   return !job.routeStale && ['已暂停','已停止'].includes(job.status)
 }
@@ -28,7 +32,7 @@ function pose(job, time) {
 
 export function useRobotMotion(props) {
   const time=shallowRef(0)
-  const jobs=computed(()=>props.editable?[]:Object.entries(home.value?.robots || {})
+  const jobs=computed(()=>(props.previewOnly || props.editable)?[]:Object.entries(home.value?.robots || {})
     .filter(([,job])=>job.route?.length && !job.routeStale))
   watch(jobs,(entries,_,onCleanup)=>{
     const received=performance.now()

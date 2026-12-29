@@ -82,6 +82,11 @@ class Api {
     }
     @PostMapping("/devices/{id}/commands") Object command(@PathVariable String id,@RequestBody ObjectNode in,HttpServletRequest q){return w.command(user(q,false),id,in);}
     @GetMapping("/commands/{id}") Object lookup(@PathVariable String id,HttpServletRequest q){return w.commandResult(user(q,false),id);}
+    @PutMapping("/devices/{id}/rating") @ResponseStatus(HttpStatus.NO_CONTENT)
+    void rating(@PathVariable String id,@RequestBody ObjectNode in,HttpServletRequest q){
+        user(q,true);
+        w.setRating(id,in.path("watts"));
+    }
     @PutMapping("/devices/{id}/simulator") Object simulate(@PathVariable String id,@RequestBody ObjectNode in,HttpServletRequest q){user(q,true);return w.simulate(id,in);}
     @GetMapping("/env/rooms/{id}/history") Object roomHistory(@PathVariable String id,
         @RequestParam(defaultValue="10") int minutes,HttpServletRequest q){

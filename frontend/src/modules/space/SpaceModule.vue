@@ -1,8 +1,8 @@
 <script setup>
 import {notify} from '../../shared/notices.js'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { home, role, persist, refresh, error, saving, selected, api, robotBusy, robotCommand } from '../../shared/home.js'
-import { robotLabel, canResume } from './robotMotion.js'
+import { home, role, persist, refresh, act, error, saving, selected, api, robotBusy, robotCommand } from '../../shared/home.js'
+import { robotLabel, canResume, canClearTrail } from './robotMotion.js'
 import { defineAsyncComponent } from 'vue'
 const VolumeView = defineAsyncComponent(() => import('./VolumeView.vue'))
 const volume = ref(false)
@@ -61,8 +61,8 @@ const activeRobot=computed(()=>robotItems.value.find(item=>item.id===selectedRob
 watch(selected,id=>{
   if(robotItems.value.some(item=>item.id===id))selectRobot(id)
 })
-const robotVisible=computed(()=>!!home.value?.layout.furniture.some(item=>item.type===robotType&&item.id===activeRobot.value?.id))
-const robotState=computed(()=>home.value?.robots?.[activeRobot.value?.id]||{})
+const robotVisible=computed(()=>!unsaved.value && !!home.value?.layout.furniture.some(item=>item.type===robotType&&item.id===activeRobot.value?.id))
+const robotState=computed(()=>robotVisible.value ? home.value.robots?.[activeRobot.value.id] || {} : {})
 const cleaning=computed(()=>robotState.value.status==='清扫中')
 const conflict = computed(() => !!home.value && savedLayout.value.version !== home.value.layout.version)
 const drawing = ref(null)
@@ -426,7 +426,7 @@ function clickDevice(id) {
 }
 
 async function toggleDevice(id) {
-  if (editing.value || switching.has(id) || !home.value) return
+  if (editing.value || unsaved.value || switching.has(id) || !home.value) return
   if (activeRobot.value?.id===id) {
     if (robotState.value.status==='归位中') return notify('扫地机器人正在归位')
     return toggleRobot()
@@ -979,6 +979,7 @@ function deleteOpening(event) {
         <button v-if="role==='admin'" :disabled="saving||conflict" @click="importing=true">图片导入</button>
         <button @click="volume=!volume;cancelEditing()">{{volume?'二维户型':'三维户型'}}</button>
         <button v-if="robotVisible" :disabled="robotBusy || robotState.status==='归位中' || (unsaved && !cleaning)" @click="toggleRobot()">{{robotLabel(robotState,'启动扫地机器人')}}</button>
+        <button v-if="robotVisible && canClearTrail(robotState)" :disabled="robotBusy" @click="act(()=>robotCommand(activeRobot.id,'clear'))">清除轨迹</button>
         <button v-if="robotVisible && (cleaning || canResume(robotState))" :disabled="robotBusy" @click="toggleRobot(true)">归位</button>
       </div>
       </div>
@@ -1017,7 +1018,7 @@ function deleteOpening(event) {
         <button type="button" :disabled="saving || !undoStack.length" @click="restoreLayout(true)">撤销户型修改</button>
         <button type="button" :disabled="saving || !redoStack.length" @click="restoreLayout(false)">重做户型修改</button>
       </div>
-      <VolumeView v-if="volume" ref="volumeDrawing" :layout="previewVolumeLayout" :editable="canEdit"
+      <VolumeView v-if="volume" ref="volumeDrawing" :preview-only="unsaved" :layout="previewVolumeLayout" :editable="canEdit"
         :placing="!!placement" :placing-curtain="placement?.type===curtainType" :selection="selection" :overlap-ids="volumeOverlapIds"
         @move="startMove" @pointer-move="previewPointer" @pointer-up="finishMove" @pointer-cancel="cancelMove"
         @place="placeAt" @drag-over="previewDrop" @drop="dropTemplate" @clear-preview="draft=null"
@@ -1030,7 +1031,7 @@ function deleteOpening(event) {
         <div class="plan-frame" :style="{ transform: 'scale(' + zoom / 100 + ')' }">
           <PlanDrawing ref="drawing" :viewed-room="viewedRoom" @open-room="emit('open-room',$event)" :walls="layout.walls||[]" :rooms="layout.rooms" :furniture="layout.furniture" :viewport="viewport"
             :openings="openings" :entrance="entrance" :windows="windows" :door-preview="doorPreview" :wall-preview="wallPreview"
-            :editable="canEdit" :selection="selection" :draft="draft" :active-robot-id="activeRobot?.id"
+            :preview-only="unsaved" :editable="canEdit" :selection="selection" :draft="draft" :active-robot-id="activeRobot?.id"
             :overlap-ids="overlapIds" :preview-overlap="overlapIds.has(move?.original.id || previewFurnitureId)"
             @select="select" @move="startMove" @device-click="clickDevice" @open-device="openDevice" @select-robot="openRobot"/>
         </div>

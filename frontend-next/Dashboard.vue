@@ -82,7 +82,25 @@ async function run(sceneId){
 
 import Weather from '../frontend/src/Weather.vue'
 const emit=defineEmits(['open','timers'])
-const ac=computed(()=>visible.value.find(d=>d.type==='airConditioner'))
+const acId=ref('')
+const units=computed(()=>{
+ const byId=new Map(visible.value.filter(d=>d.type==='airConditioner'&&d.capabilities.targetTemp).map(d=>[d.id,d]))
+ return home.value.layout.furniture.map(item=>byId.get(item.id)).filter(Boolean)
+})
+const ac=computed(()=>units.value.find(d=>d.id===acId.value)||units.value[0])
+const acIndex=computed(()=>units.value.indexOf(ac.value))
+function switchUnit(step){
+ const list=units.value
+ acId.value=list[(acIndex.value+step+list.length)%list.length].id
+}
+function unitName(unit){
+ const peers=units.value.filter(d=>d.roomId===unit.roomId)
+ return roomName(unit.roomId)+' · '+(peers.length>1?unit.name+' '+(peers.indexOf(unit)+1)+'号':'空调')
+}
+function withinRange(value){
+ const [min,max]=ac.value.capabilities.targetTemp
+ return value>=min&&value<=max
+}
 const current=computed(()=>room.value||ac.value?.roomId||home.value.layout.rooms[0]?.id)
 const climate=computed(()=>home.value.env.rooms?.[current.value])
 const now=ref(new Date())
@@ -116,7 +134,7 @@ const ring=computed(()=>energy.value[metric.value]?'conic-gradient('+shares.valu
   <div class="line"><h2>全屋用电估算</h2><div class="metrics"><button v-for="(label,id) in {wh:'今日',watts:'实时'}" :class="{picked:metric===id}" @click="metric=id">{{label}}</button></div></div>
   <div class="ring" :style="{background:ring}"><div>{{metric==='wh'?'今日用电量':'当前功率'}}<strong>{{metric==='wh'?kwh(energy.wh):energy.watts+' W'}}</strong></div></div>
   <div class="line"><b>今日 {{kwh(energy.wh)}}</b><b>当前 {{energy.watts}} W</b></div>
-  <p>按设备参考功率估算，插座按 100 W 计算。</p>
+  <p>按设备详情中的参考功率估算，约每 5 秒更新。</p>
   <div v-for="day in energy.history" class="line">{{day.date}}<span>{{kwh(day.wh)}}</span></div>
  </div>
  <div class="panel energy"><h2>{{metric==='wh'?'今日用电占比':'实时功率占比'}}</h2>
@@ -138,13 +156,18 @@ const ring=computed(()=>energy.value[metric.value]?'conic-gradient('+shares.valu
     <Weather/>
    </div>
    <div class="thermo panel" v-if="current">
-    <div class="line"><b>{{roomName(current)}} · {{ac?'空调':'室温'}}</b><button v-if="ac" class="switcher" aria-label="空调开关" :class="{on:on(ac)}" :disabled="busy||!ac.online" @click="flip(ac)"></button></div>
+    <div class="line"><b>{{ac?unitName(ac):roomName(current)+' · 室温'}}</b><button v-if="ac" class="switcher" aria-label="空调开关" :class="{on:on(ac)}" :disabled="busy||!ac.online" @click="flip(ac)"></button></div>
+    <button v-if="units.length>1" class="unit-arrow prev" aria-label="上一台空调" @click="switchUnit(-1)">‹</button>
+    <button v-if="units.length>1" class="unit-arrow next" aria-label="下一台空调" @click="switchUnit(1)">›</button>
     <div class="dial">
      <svg viewBox="0 0 200 155"><path d="M37 143 A84 84 0 1 1 163 143" stroke="#e9efed"/><path d="M37 143 A84 84 0 1 1 163 143" stroke="#278678" pathLength="100" :stroke-dasharray="Math.min(100,Math.max(1,((ac?.state.targetTemp??climate?.indoor??16)-16)*100/14))+' 100'"/></svg>
      <small>{{ac?'设定温度':'当前温度'}}</small><strong>{{ac?.state.targetTemp??(climate?Math.round(climate.indoor*10)/10:'—')}}<sup>°</sup></strong>
-     <div v-if="ac"><button v-for="i in [-1,1]" :disabled="busy||!ac.online||ac.state.targetTemp+i<16||ac.state.targetTemp+i>30" @click="send([ac],'targetTemp',ac.state.targetTemp+i)">{{i<0?'−':'+'}}</button></div>
+     <div v-if="ac"><button v-for="i in [-0.5,0.5]" :aria-label="i<0?'降温 0.5℃':'升温 0.5℃'" :disabled="busy||!ac.online||!withinRange(ac.state.targetTemp+i)" @click="send([ac],'targetTemp',ac.state.targetTemp+i)">{{i<0?'−':'+'}}</button></div>
     </div>
     <a href="#/environment">室温 {{climate?.indoor??'—'}}°C　 ·　湿度 {{climate?.humidity??'—'}}%</a>
+    <div v-if="units.length>1" class="unit-bars">
+     <button v-for="unit in units" :key="unit.id" :title="unitName(unit)" :aria-label="unitName(unit)" :aria-pressed="ac===unit" @click="acId=unit.id"></button>
+    </div>
    </div>
   </div>
   <div class="section-title"><h2>快捷场景</h2><a href="#/scenes">管理场景　›</a></div>
