@@ -26,8 +26,19 @@ def check():
         assert env["season"] == "冬冬春春春夏夏夏秋秋秋冬"[month-1]
         assert env["outdoor"] == 9.25 and env["weather"]["raining"]
         assert not env["openWindows"] and env["rainClosure"]["count"] == 1
-        t.call(member, path, "PUT", {"open": True}, 400)
+        assert t.call(member, path, "PUT", {"open": True})["openWindows"] == [win]
+        rain = dict(report, text="大雨", precip=5)
+        assert t.call(admin, "/weather", "PUT", rain)["openWindows"] == [win]
+        opened = t.call(member, "/windows", "PUT", {"open": True})["openWindows"]
+        assert win in opened and len(set(opened)) > 1
+        assert t.call(admin, "/weather", "PUT", rain)["openWindows"] == opened
+        assert not t.call(member, "/windows", "PUT", {"open": False})["openWindows"]
         assert not t.call(admin, "/weather", "PUT", report)["openWindows"]
+    t.call(member, "/windows", "PUT", {}, 400)
+    opened = t.call(member, "/windows", "PUT", {"open": True})["openWindows"]
+    result = t.call(admin, "/weather", "PUT", rain)
+    assert not result["openWindows"] and result["rainClosure"]["count"] == len(opened)
+    t.call(admin, "/weather", "PUT", report)
     t.call(member, "/windows/missing", "PUT", {"open": True}, 400)
     assert t.call(member, "/workspace")["layout"] == layout
     print("PASS shared temperature, season, rain protection, permissions and layout isolation")

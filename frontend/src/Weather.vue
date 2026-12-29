@@ -85,7 +85,7 @@ function save(){
           <label>风向
             <input v-model.trim="draft.windDir" required maxlength="8" pattern=".*\S.*">
           </label>
-          <small>全屋共用此天气。{{draft.text.includes('雨') || (!draft.text.includes('雪') && draft.precip>0) ? '保存后将关闭所有窗户并暂停开窗。' : '保存后可手动开窗。'}}</small>
+          <small>全屋共用此天气。{{draft.text.includes('雨') || (!draft.text.includes('雪') && draft.precip>0) ? (weather?.raining ? '仍在下雨，保留当前开窗状态。' : '开始下雨时将自动关窗，之后可手动开启。') : '保存后可手动开窗。'}}</small>
           <footer><button type="button" @click="draft=null">取消</button><button class="primary" :disabled="busy">保存天气</button></footer>
         </form>
         <template v-else>
@@ -103,13 +103,17 @@ function save(){
           </template>
           <div class="climate">
             <b>{{env.season}}季 · 全屋室外 {{env.outdoor}}°C</b>
-            <small v-if="weather?.raining">雨天保护中，所有窗户保持关闭</small>
+            <small v-if="weather?.raining">正在下雨，仍可手动开窗。本次降雨期间不会再次自动关闭。</small>
             <small v-else-if="!weather">等待实时天气，暂用模拟温度</small>
-            <small v-else>下雨自动关窗，雨停后可手动开启</small>
+            <small v-else>开始下雨时自动关窗，之后可随时手动开启。</small>
             <small v-if="env.rainClosure">上次自动关闭 {{env.rainClosure.count}} 扇窗 · {{clock.format(new Date(env.rainClosure.time))}}</small>
+            <div v-if="windows.length" class="window-actions">
+              <button :disabled="busy || windows.every(w=>w.open)" @click="send('/windows',{open:true})">全部开窗</button>
+              <button :disabled="busy || windows.every(w=>!w.open)" @click="send('/windows',{open:false})">全部关窗</button>
+            </div>
             <div v-for="win in windows" :key="win.id" class="window-row">
               <span>{{win.name}} · {{win.open?'已开':'已关'}}</span>
-              <button :disabled="busy || (!win.open && weather?.raining)" @click="send('/windows/'+encodeURIComponent(win.id),{open:!win.open})">{{win.open?'关窗':'开窗'}}</button>
+              <button :disabled="busy" @click="send('/windows/'+encodeURIComponent(win.id),{open:!win.open})">{{win.open?'关窗':'开窗'}}</button>
             </div>
             <small v-if="!windows.length">户型中暂无窗户</small>
           </div>
@@ -133,6 +137,7 @@ function save(){
 <style scoped>
 .weather-button {white-space:nowrap;flex:none;border:0;border-radius:10px;background:var(--tint,#e9eee9);color:var(--accent,#294940);padding:8px 11px}
 .climate {margin-top:16px;display:grid;gap:6px}
+.window-actions {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0}
 .window-row {display:flex;align-items:center;justify-content:space-between;font-size:13px}
 [role=alert] {color:#a13c23}
 @media(max-width:600px){.weather-button{padding:6px;font-size:12px}}

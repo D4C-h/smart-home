@@ -60,10 +60,11 @@ class RoomEnvironment {
     void weather(ObjectNode report){
         var env=records.get("env");
         syncSeason(env);
+        boolean wasRaining=env.path("weather").path("raining").asBoolean();
         env.set("weather",report);
         env.put("outdoor",report.path("temp").asDouble());
         env.remove("weatherError");
-        if(report.path("raining").asBoolean()){
+        if(!wasRaining && report.path("raining").asBoolean()){
             int count=env.path("openWindows").size();
             if(count>0){
                 env.putObject("rainClosure").put("count",count).put("time",Control.now());
@@ -75,12 +76,16 @@ class RoomEnvironment {
 
     void window(String id,boolean open){
         var env=records.get("env");
-        require(new edu.home.core.CurtainBindings(records.get("layout")).windowIds().contains(id),"窗户不存在");
-        require(!open||!env.path("weather").path("raining").asBoolean(),"雨天自动关窗中，暂不能开窗");
+        var ids=new edu.home.core.CurtainBindings(records.get("layout")).windowIds();
+        require(id==null || ids.contains(id),"窗户不存在");
         var previous=env.path("openWindows");
         var next=env.putArray("openWindows");
-        for(var item:previous)if(!item.asText().equals(id))next.add(item);
-        if(open)next.add(id);
+        if(id==null){
+            if(open)ids.forEach(next::add);
+        }else{
+            for(var item:previous)if(!item.asText().equals(id))next.add(item);
+            if(open)next.add(id);
+        }
         records.put("env",env);
     }
 
