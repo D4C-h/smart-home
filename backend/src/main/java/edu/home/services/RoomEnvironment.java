@@ -24,6 +24,11 @@ class RoomEnvironment {
     // Room identity survives renames, moves and changes to furniture.
     void sync(ObjectNode layout){
         var env=records.get("env");
+        syncSeason(env);
+        var previous=env.path("openWindows");
+        var open=env.putArray("openWindows");
+        var ids=new edu.home.core.CurtainBindings(layout).windowIds();
+        for(var id:previous)if(ids.contains(id.asText()))open.add(id.asText());
         var old=env.path("rooms");
         var rooms=env.putObject("rooms");
         for(var room:layout.path("rooms")){
@@ -41,13 +46,48 @@ class RoomEnvironment {
         records.put("env",env);
     }
 
+    static String season(int month){
+        return List.of("冬","春","夏","秋","冬").get(month/3);
+    }
+
+    private boolean syncSeason(ObjectNode env){
+        String value=season(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).getMonthValue());
+        if(value.equals(env.path("season").asText()))return false;
+        env.put("season",value);
+        return true;
+    }
+
+    void weather(ObjectNode report){
+        var env=records.get("env");
+        syncSeason(env);
+        env.set("weather",report);
+        env.put("outdoor",report.path("temp").asDouble());
+        env.remove("weatherError");
+        if(report.path("raining").asBoolean()){
+            int count=env.path("openWindows").size();
+            if(count>0){
+                env.putObject("rainClosure").put("count",count).put("time",Control.now());
+                env.putArray("openWindows");
+            }
+        }
+        records.put("env",env);
+    }
+
+    void window(String id,boolean open){
+        var env=records.get("env");
+        require(new edu.home.core.CurtainBindings(records.get("layout")).windowIds().contains(id),"窗户不存在");
+        require(!open||!env.path("weather").path("raining").asBoolean(),"雨天自动关窗中，暂不能开窗");
+        var previous=env.path("openWindows");
+        var next=env.putArray("openWindows");
+        for(var item:previous)if(!item.asText().equals(id))next.add(item);
+        if(open)next.add(id);
+        records.put("env",env);
+    }
+
     ObjectNode configure(ObjectNode input){
         var env=records.get("env");
-        if(input.has("season")){
-            require(Set.of("春","夏","秋","冬").contains(input.path("season").asText()),"季节无效");
-            env.set("season",input.get("season"));
-        }
-        if(input.has("outdoor"))env.put("outdoor",Layout.number(input,"outdoor",-60,70));
+        syncSeason(env);
+        if(input.has("outdoor")&&!env.has("weather"))env.put("outdoor",Layout.number(input,"outdoor",-60,70));
         for(String key:List.of("auto","sampling","occupied"))
             if(input.has(key))require(input.get(key).isBoolean(),"环境开关无效");
         for(String key:List.of("auto","sampling"))if(input.has(key))env.set(key,input.get(key));
@@ -146,6 +186,7 @@ class RoomEnvironment {
 
     boolean tick(long time){
         var env=records.get("env");
+        if(syncSeason(env))records.put("env",env);
         if(!env.path("sampling").asBoolean()||time-env.path("time").asLong()<5000)return false;
         var groups=byRoom();
         var catalog=records.get("catalog");

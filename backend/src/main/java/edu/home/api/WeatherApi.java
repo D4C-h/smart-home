@@ -3,6 +3,9 @@ package edu.home.api;
 import com.fasterxml.jackson.databind.*;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.*;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import static edu.home.core.Validation.require;
+
 import java.net.*;
 import java.net.http.*;
 import java.time.Duration;
@@ -36,10 +39,80 @@ class WeatherApi {
             return root;
         }
     }
+    // Keep network waits outside the transaction and off the simulation scheduler.
+    private final java.util.concurrent.ScheduledExecutorService worker=
+        java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    void start(){
+        worker.scheduleWithFixedDelay(this::update,0,60,java.util.concurrent.TimeUnit.SECONDS);
+    }
+    @jakarta.annotation.PreDestroy void shutdown(){worker.shutdownNow();}
+
+    private synchronized void update(){
+        try{
+            var source=auth.w.weatherSource();
+            if(source.path("custom").asBoolean()||key.isBlank())return;
+            if(source.path("next").asLong()>System.currentTimeMillis())return;
+            live(source);
+        }catch(RuntimeException failure){
+            try{auth.w.weatherFailure();}
+            catch(RuntimeException persistence){org.slf4j.LoggerFactory.getLogger(getClass()).warn("天气更新状态保存失败");}
+        }
+    }
+
+    @PutMapping("/api/weather")
+    synchronized ObjectNode change(HttpServletRequest request,@RequestBody ObjectNode body){
+        auth.user(request,true);
+        var source=body.path("refresh").asBoolean()||body.path("custom").asBoolean()
+            ?auth.w.weatherSource():json.createObjectNode();
+        if(body.path("custom").asBoolean()){
+            var report=json.createObjectNode().put("custom",true);
+            for(String field:List.of("text","windDir")){
+                String value=body.path(field).asText("").strip();
+                require(!value.isBlank()&&value.length()<=8,"天气或风向无效");
+                report.put(field,value);
+            }
+            for(String field:List.of("temp","feelsLike","humidity","precip","windScale")){
+                double limit=switch(field){case "windScale"->17;case "precip"->5000;default->100;};
+                double min=field.equals("temp")||field.equals("feelsLike")?-100:0;
+                report.put(field,edu.home.core.Layout.number(body,field,min,limit));
+            }
+            report.put("updatedAt",java.time.Instant.now().toString());
+            apply(source.put("custom",true),report);
+        }else{
+            if(body.has("lon")||body.has("lat")){
+                source.put("lon",edu.home.core.Layout.number(body,"lon",-180,180));
+                source.put("lat",edu.home.core.Layout.number(body,"lat",-90,90));
+            }
+            source.remove("custom");
+            live(source);
+        }
+        return auth.w.environment();
+    }
+
+    private void live(ObjectNode source){
+        Double lon=source.has("lon")?source.get("lon").asDouble():null;
+        Double lat=source.has("lat")?source.get("lat").asDouble():null;
+        ObjectNode report=json.valueToTree(fetch(lon,lat));
+        report.put("located",lon!=null);
+        long updated=java.time.Instant.parse(report.get("updatedAt").asText()).toEpochMilli();
+        apply(source.put("next",updated+600000),report);
+    }
+
+    private void apply(ObjectNode source,ObjectNode report){
+        String text=report.path("text").asText();
+        boolean rain=text.contains("雨")||(!text.contains("雪")&&report.path("precip").asDouble()>0);
+        auth.w.applyWeather(source,report.put("raining",rain));
+    }
+
     @GetMapping("/api/weather")
     synchronized Map<String,String> weather(HttpServletRequest request,@RequestParam(required=false) Double lon,
                                           @RequestParam(required=false) Double lat){
         auth.user(request,false);
+        return fetch(lon,lat);
+    }
+    private Map<String,String> fetch(Double lon,Double lat){
         if(key.isEmpty()||!host.matches("[a-z0-9.-]+[.]qweatherapi[.]com"))
             throw new ResponseStatusException(SERVICE_UNAVAILABLE,"未配置和风天气");
         if((lon==null)!=(lat==null)||lon!=null&&!(Math.abs(lon)<=180&&Math.abs(lat)<=90))

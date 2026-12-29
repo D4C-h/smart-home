@@ -70,8 +70,9 @@ const chart=computed(()=>{
         <label class="check-field"><input type="checkbox" v-model="draft.occupied">有人</label>
         <p class="full-width">自然光指窗帘完全打开、灯关闭时的照度。</p>
         <h3 class="full-width">全屋设置</h3>
-        <label>季节<select v-model="draft.season"><option v-for="k in ['春','夏','秋','冬']" :key="k">{{k}}</option></select></label>
-        <label>室外温度（°C）<input type="number" step="any" min="-60" max="70" required v-model.number="draft.outdoor"></label>
+        <label>季节（按北京时间）<input readonly :value="env.season+'季'"></label>
+        <label v-if="env.weather">室外温度（天气同步）<input readonly :value="env.outdoor+'°C'"></label>
+        <label v-else>室外温度（°C）<input type="number" step="any" min="-60" max="70" required v-model.number="draft.outdoor"></label>
         <label class="check-field"><input type="checkbox" v-model="draft.sampling">持续采样</label>
         <label class="check-field"><input type="checkbox" v-model="draft.auto">全屋自动化</label>
         <p v-if="draft.auto&&!draft.sampling" class="full-width">开启持续采样后，自动规则才会运行。</p>

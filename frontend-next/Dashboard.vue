@@ -80,7 +80,6 @@ async function run(sceneId){
   })}finally{busy.value=false}
 }
 
-import Weather from '../frontend/src/Weather.vue'
 const emit=defineEmits(['open','timers'])
 const acId=ref('')
 const units=computed(()=>{
@@ -153,7 +152,6 @@ const ring=computed(()=>energy.value[metric.value]?'conic-gradient('+shares.valu
     <h2>{{roomName(room)||'我的家'}}</h2>
     <div>{{home.layout.rooms.length}} 个房间　 ·　 {{visible.filter(on).length}} 台设备运行中</div>
     <a href="#/space">查看户型　↗</a>
-    <Weather/>
    </div>
    <div class="thermo panel" v-if="current">
     <div class="line"><b>{{ac?unitName(ac):roomName(current)+' · 室温'}}</b><button v-if="ac" class="switcher" aria-label="空调开关" :class="{on:on(ac)}" :disabled="busy||!ac.online" @click="flip(ac)"></button></div>

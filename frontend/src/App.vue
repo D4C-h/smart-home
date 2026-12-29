@@ -99,7 +99,7 @@ function openDevice(id){
       <a v-for="(name,id) in pages" :key="id" :href="'#/'+id" :aria-current="page===id?'page':undefined">{{name}}</a>
     </nav>
     <div v-if="role" class="actions panel-actions">
-      <Weather v-if="home" :key="account" :account="account"/>
+      <Weather v-if="home"/>
       <button class="preview-label mode" @click="toggleMode">{{simple?'高级':'简易'}}模式</button>
       <button class="preview-label" @click="timers=!timers;chat=false;inbox=false"><AppIcon name="clock"/>定时任务</button>
       <button class="preview-label assistant" @click="chat=!chat;inbox=false;timers=false"><AppIcon name="voice"/>AI 管家</button>

@@ -1,44 +1,49 @@
 <script setup>
-import {computed,ref,onMounted,onBeforeUnmount} from 'vue'
-import {api} from './shared/home.js'
-const data=ref(null),busy=ref(false),error=ref(''),mode=ref(''),auto=ref(localStorage.getItem('weather.city')!=='hangzhou')
-let timer,alive=true
-function locate(){
-  return new Promise(resolve=>{
-    if(!auto.value||!navigator.geolocation||!window.isSecureContext)return resolve('')
-    // A browser can leave the permission prompt unanswered indefinitely.
-    setTimeout(()=>resolve(''),7500)
-    navigator.geolocation.getCurrentPosition(({coords:c})=>resolve('?lon='+c.longitude.toFixed(2)+'&lat='+c.latitude.toFixed(2)),
-      ()=>resolve(''),{timeout:6000,maximumAge:300000})
-  })
-}
-async function load(){
-  if(busy.value || custom.value)return
+import {computed,ref} from 'vue'
+import {api,home,role,refresh} from './shared/home.js'
+import {layoutWindows,entranceOpening} from './modules/space/doors.js'
+
+const dialog=ref(null),draft=ref(null),busy=ref(false),error=ref('')
+const env=computed(()=>home.value.env)
+const weather=computed(()=>env.value.weather)
+const custom=computed(()=>weather.value?.custom)
+const windows=computed(()=>{
+  const layout=home.value.layout
+  return layoutWindows(layout,entranceOpening(layout.entrance,layout.rooms)).map((win,i)=>({
+    id:win.id,name:(layout.rooms.find(r=>r.id===win.roomId)?.name || '房间')+' · 窗 '+(i+1),
+    open:env.value.openWindows?.includes(win.id)
+  }))
+})
+async function send(path,body){
+  if(busy.value)return
   busy.value=true
   error.value=''
   try{
-    const query=await locate()
-    if(!alive)return
-    let current
-    if(query){
-      try{current=await api('/weather'+query)}catch{}
-    }
-    mode.value=current?'当前位置':auto.value?'定位不可用 · 默认杭州':'默认杭州'
-    data.value=current||await api('/weather')
+    await api(path,'PUT',body)
+    draft.value=null
+    await refresh()
   }catch(e){error.value=e.message}
   finally{busy.value=false}
 }
-function toggle(){
-  auto.value=!auto.value
-  localStorage.setItem('weather.city',auto.value?'auto':'hangzhou')
-  data.value=null
-  load()
+async function locate(){
+  if(!navigator.geolocation || !window.isSecureContext){
+    error.value='浏览器无法定位，请使用 HTTPS 或 localhost'
+    return
+  }
+  busy.value=true
+  error.value=''
+  try{
+    const {coords}=await new Promise((resolve,reject)=>{
+      const timer=setTimeout(reject,10000)
+      navigator.geolocation.getCurrentPosition(p=>{clearTimeout(timer);resolve(p)},e=>{clearTimeout(timer);reject(e)},{timeout:8000})
+    })
+    busy.value=false
+    await send('/weather',{lon:+coords.longitude.toFixed(2),lat:+coords.latitude.toFixed(2)})
+  }catch{
+    busy.value=false
+    error.value='定位失败，已保留原天气位置'
+  }
 }
-const props=defineProps({account:String})
-const storageKey='weather.custom.'+props.account
-const custom=ref(null),dialog=ref(null),draft=ref(null)
-try { custom.value=JSON.parse(localStorage.getItem(storageKey)) } catch { /* Ignore invalid saved data. */ }
-const weather=computed(()=>custom.value || data.value)
 const fields=[
   ['temp','温度 (°C)',-100,100],['feelsLike','体感 (°C)',-100,100],
   ['humidity','湿度 (%)',0,100],['precip','降水量 (mm)',0,5000],
@@ -53,17 +58,8 @@ const clock=new Intl.DateTimeFormat('zh-CN',{
   timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
 })
 function save(){
-  custom.value={...draft.value,updatedAt:new Date().toISOString()}
-  localStorage.setItem(storageKey,JSON.stringify(custom.value))
-  draft.value=null
+  send('/weather',{...draft.value,custom:true})
 }
-function restore(){
-  localStorage.removeItem(storageKey)
-  custom.value=null
-  load()
-}
-onMounted(()=>{load();timer=setInterval(load,600000)})
-onBeforeUnmount(()=>{alive=false;clearInterval(timer)})
 </script>
 <template>
   <button class="preview-label weather-button" aria-haspopup="dialog" title="查看天气详情" @click="dialog.showModal()">
@@ -74,9 +70,10 @@ onBeforeUnmount(()=>{alive=false;clearInterval(timer)})
     <dialog ref="dialog" aria-labelledby="weather-title" @close="draft=null" @click.self="dialog.close()">
       <section>
         <header>
-          <h2 id="weather-title">{{draft?'自定义天气':custom?'自定义天气':data?.city || '实时天气'}}</h2>
+          <h2 id="weather-title">{{draft?'自定义天气':custom?'自定义天气':weather?.city || '实时天气'}}</h2>
           <button aria-label="关闭天气详情" @click="dialog.close()">×</button>
         </header>
+        <p v-if="error || env.weatherError" role="alert">{{error || env.weatherError}}</p>
         <form v-if="draft" @submit.prevent="save">
           <label>天气
             <input v-model.trim="draft.text" required maxlength="8" pattern=".*\S.*" list="conditions">
@@ -88,13 +85,13 @@ onBeforeUnmount(()=>{alive=false;clearInterval(timer)})
           <label>风向
             <input v-model.trim="draft.windDir" required maxlength="8" pattern=".*\S.*">
           </label>
-          <small>仅改变当前账号在此浏览器的显示，不影响设备或自动化策略。</small>
-          <footer><button type="button" @click="draft=null">取消</button><button class="primary">保存天气</button></footer>
+          <small>全屋共用此天气。{{draft.text.includes('雨') || (!draft.text.includes('雪') && draft.precip>0) ? '保存后将关闭所有窗户并暂停开窗。' : '保存后可手动开窗。'}}</small>
+          <footer><button type="button" @click="draft=null">取消</button><button class="primary" :disabled="busy">保存天气</button></footer>
         </form>
         <template v-else>
           <template v-if="weather">
-            <small v-if="custom">手动设置 · 仅在此浏览器显示</small>
-            <small v-else>{{mode===data.city?'':mode+' · '}}观测时间 {{clock.format(new Date(data.obsTime))}}</small>
+            <small v-if="custom">自定义 · 全屋同步</small>
+            <small v-else>观测时间 {{clock.format(new Date(weather.obsTime))}}</small>
             <small v-if="weather.updatedAt" class="updated">{{custom?'上次设置':'最近更新'}} {{clock.format(new Date(weather.updatedAt))}}（北京时间）</small>
             <div class="reading"><strong>{{weather.temp}}°C</strong>{{weather.text}}</div>
             <dl>
@@ -104,18 +101,29 @@ onBeforeUnmount(()=>{alive=false;clearInterval(timer)})
               <div><dt>风向与风力</dt><dd>{{weather.windDir}} {{weather.windScale}}级</dd></div>
             </dl>
           </template>
-          <template v-if="!custom">
-            <p v-if="error" role="status">{{error}}{{data?' · 上次观测':''}}</p>
-            <p v-else-if="busy" role="status">正在查询天气…</p>
-            <div class="source">
-              <a href="https://www.qweather.com/" target="_blank" rel="noopener">和风天气</a>
-              <button :disabled="busy" @click="toggle">{{auto?'固定杭州':'自动定位'}}</button>
-              <button :disabled="busy" @click="load">刷新天气</button>
+          <div class="climate">
+            <b>{{env.season}}季 · 全屋室外 {{env.outdoor}}°C</b>
+            <small v-if="weather?.raining">雨天保护中，所有窗户保持关闭</small>
+            <small v-else-if="!weather">等待实时天气，暂用模拟温度</small>
+            <small v-else>下雨自动关窗，雨停后可手动开启</small>
+            <small v-if="env.rainClosure">上次自动关闭 {{env.rainClosure.count}} 扇窗 · {{clock.format(new Date(env.rainClosure.time))}}</small>
+            <div v-for="win in windows" :key="win.id" class="window-row">
+              <span>{{win.name}} · {{win.open?'已开':'已关'}}</span>
+              <button :disabled="busy || (!win.open && weather?.raining)" @click="send('/windows/'+encodeURIComponent(win.id),{open:!win.open})">{{win.open?'关窗':'开窗'}}</button>
             </div>
-          </template>
-          <footer>
-            <button v-if="custom" @click="restore">恢复实时天气</button>
-            <button class="primary" @click="edit">{{custom?'编辑天气':'自定义天气'}}</button>
+            <small v-if="!windows.length">户型中暂无窗户</small>
+          </div>
+          <small v-if="!custom && role==='admin'" class="updated">定位会将当前位置设为全屋天气来源。</small>
+          <div v-if="!custom" class="source">
+            <a href="https://www.qweather.com/" target="_blank" rel="noopener">和风天气</a>
+            <template v-if="role==='admin'">
+              <button :disabled="busy" @click="weather?.located ? send('/weather',{}) : locate()">{{weather?.located?'固定杭州':'自动定位'}}</button>
+              <button :disabled="busy" @click="send('/weather',{refresh:true})">刷新天气</button>
+            </template>
+          </div>
+          <footer v-if="role==='admin'">
+            <button v-if="custom" :disabled="busy" @click="send('/weather',{refresh:true})">恢复实时天气</button>
+            <button class="primary" :disabled="busy" @click="edit">{{custom?'编辑天气':'自定义天气'}}</button>
           </footer>
         </template>
       </section>
@@ -123,8 +131,12 @@ onBeforeUnmount(()=>{alive=false;clearInterval(timer)})
   </Teleport>
 </template>
 <style scoped>
-.weather-button {white-space:nowrap;flex:none}
-dialog {width:min(420px,94vw);padding:0;border:0;border-radius:18px;color:var(--accent);box-shadow:0 16px 60px #142d2640}
+.weather-button {white-space:nowrap;flex:none;border:0;border-radius:10px;background:var(--tint,#e9eee9);color:var(--accent,#294940);padding:8px 11px}
+.climate {margin-top:16px;display:grid;gap:6px}
+.window-row {display:flex;align-items:center;justify-content:space-between;font-size:13px}
+[role=alert] {color:#a13c23}
+@media(max-width:600px){.weather-button{padding:6px;font-size:12px}}
+dialog {max-height:88dvh;overflow:auto;width:min(420px,94vw);padding:0;border:0;border-radius:18px;color:var(--accent);box-shadow:0 16px 60px #142d2640}
 dialog::backdrop {background:#122b2559}
 section {padding:22px}
 header,footer,.source,.reading {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
