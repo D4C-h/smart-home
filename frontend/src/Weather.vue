@@ -1,19 +1,19 @@
 <script setup>
 import {computed,ref} from 'vue'
 import {api,home,role,refresh} from './shared/home.js'
-import {layoutWindows,entranceOpening} from './modules/space/doors.js'
+import {windowControls} from './modules/space/doors.js'
 
 const dialog=ref(null),draft=ref(null),busy=ref(false),error=ref('')
 const env=computed(()=>home.value.env)
 const weather=computed(()=>env.value.weather)
 const custom=computed(()=>weather.value?.custom)
-const windows=computed(()=>{
-  const layout=home.value.layout
-  return layoutWindows(layout,entranceOpening(layout.entrance,layout.rooms)).map((win,i)=>({
-    id:win.id,name:(layout.rooms.find(r=>r.id===win.roomId)?.name || '房间')+' · 窗 '+(i+1),
-    open:env.value.openWindows?.includes(win.id)
-  }))
-})
+const windows=computed(()=>windowControls(home.value.layout,env.value))
+const roomName=id=>home.value.layout.rooms.find(r=>r.id===id)?.name || '房间'
+defineExpose({showWindow(id){
+  dialog.value.showModal()
+  const button=Array.from(dialog.value.querySelectorAll('[data-window]')).find(el=>el.dataset.window===id)
+  button?.focus()
+}})
 async function send(path,body){
   if(busy.value)return
   busy.value=true
@@ -112,8 +112,8 @@ function save(){
               <button :disabled="busy || windows.every(w=>!w.open)" @click="send('/windows',{open:false})">全部关窗</button>
             </div>
             <div v-for="win in windows" :key="win.id" class="window-row">
-              <span>{{win.name}} · {{win.open?'已开':'已关'}}</span>
-              <button :disabled="busy" @click="send('/windows/'+encodeURIComponent(win.id),{open:!win.open})">{{win.open?'关窗':'开窗'}}</button>
+              <span>{{roomName(win.roomId)}} · {{win.name}} · {{win.open?'已开':'已关'}}</span>
+              <button :data-window="win.id" :disabled="busy" @click="send('/windows/'+encodeURIComponent(win.id),{open:!win.open})">{{win.open?'关窗':'开窗'}}</button>
             </div>
             <small v-if="!windows.length">户型中暂无窗户</small>
           </div>
@@ -138,6 +138,7 @@ function save(){
 .weather-button {white-space:nowrap;flex:none;border:0;border-radius:10px;background:var(--tint,#e9eee9);color:var(--accent,#294940);padding:8px 11px}
 .climate {margin-top:16px;display:grid;gap:6px}
 .window-actions {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0}
+.window-row:focus-within {background:var(--tint);border-radius:8px}
 .window-row {display:flex;align-items:center;justify-content:space-between;font-size:13px}
 [role=alert] {color:#a13c23}
 @media(max-width:600px){.weather-button{padding:6px;font-size:12px}}

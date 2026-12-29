@@ -1,4 +1,5 @@
 export const icons = {
+  window:'M4 20V4h16v16M2 20h20M12 4v16M4 10h16',
   clock:'M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18 M12 7v5l3 2',
   bell:'M4 17h16l-2-4V9a6 6 0 0 0-12 0v4z M10 20q2 3 4 0',
   voice:'M3 10v4 M7 6v12 M12 3v18 M17 7v10 M21 10v4',

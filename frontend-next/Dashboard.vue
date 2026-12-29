@@ -2,6 +2,7 @@
 import {computed,ref,onBeforeUnmount} from 'vue'
 import {account,home,controls,act,api,refresh,robotBusy,robotCommand,followScene,labels} from '../frontend/src/shared/home.js'
 import {notify} from '../frontend/src/shared/notices.js'
+import {windowControls} from '../frontend/src/modules/space/doors.js'
 import AppIcon from '../frontend/src/shared/AppIcon.vue'
 
 import {display} from '../frontend/src/shared/home.js'
@@ -32,11 +33,20 @@ function favorite(id){
   stars.value=stars.value.includes(id)?stars.value.filter(x=>x!==id):[...stars.value,id]
   localStorage.setItem(storageKey,JSON.stringify(stars.value))
 }
-const used=d=>d.isRobot?job(d).startedAt:d.manualUntil-300000
+const windowUseKey='window-use:'+account.value
+const windowUse=ref(JSON.parse(localStorage.getItem(windowUseKey)||'{}'))
+const listed=computed(()=>{
+  if(props.page!=='devices')return visible.value
+  const windows=windowControls(home.value.layout,home.value.env)
+    .filter(w=>!room.value||w.roomId===room.value)
+    .map(w=>({...w,id:'window:'+w.id,windowId:w.id,isWindow:true,online:true}))
+  return [...visible.value,...windows]
+})
+const used=d=>d.isWindow?windowUse.value[d.id]:d.isRobot?job(d).startedAt:d.manualUntil-300000
 const subset=computed(()=>{
-  if(filter.value==='收藏')return visible.value.filter(d=>stars.value.includes(d.id))
-  if(filter.value==='最近使用')return visible.value.filter(d=>used(d)>0).sort((a,b)=>used(b)-used(a)).slice(0,6)
-  return visible.value
+  if(filter.value==='收藏')return listed.value.filter(d=>stars.value.includes(d.id))
+  if(filter.value==='最近使用')return listed.value.filter(d=>used(d)>0).sort((a,b)=>used(b)-used(a)).slice(0,6)
+  return listed.value
 })
 const cards=computed(()=>subset.value.filter(d=>props.page!=='devices'||(roomName(d.roomId)+d.name).toLowerCase().includes(query.value.trim().toLowerCase())))
 const advice=computed(()=>{
@@ -80,7 +90,7 @@ async function run(sceneId){
   })}finally{busy.value=false}
 }
 
-const emit=defineEmits(['open','timers'])
+const emit=defineEmits(['open','timers','window'])
 const acId=ref('')
 const units=computed(()=>{
  const byId=new Map(visible.value.filter(d=>d.type==='airConditioner'&&d.capabilities.targetTemp).map(d=>[d.id,d]))
@@ -107,13 +117,29 @@ const clock=setInterval(()=>{now.value=new Date()},1000)
 onBeforeUnmount(()=>clearInterval(clock))
 const date=computed(()=>now.value.toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'}))
 const time=computed(()=>now.value.toLocaleTimeString('zh-CN',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'}))
+function inspect(d){
+  if(d.isWindow)emit('window',d.windowId)
+  else emit('open',d.id)
+}
+async function flipWindow(d){
+  busy.value=true
+  try{
+    await api('/windows/'+encodeURIComponent(d.windowId),'PUT',{open:!d.open})
+    windowUse.value[d.id]=Date.now()
+    localStorage.setItem(windowUseKey,JSON.stringify(windowUse.value))
+    await refresh()
+    notify(d.name+(d.open?'已关闭':'已打开'))
+  }catch(e){notify(e.message,true)}
+  finally{busy.value=false}
+}
 function flip(d){
+ if(d.isWindow)return flipWindow(d)
  if(d.isRobot)return emit('open',d.id)
  if(d.state.opening!=null)send([d],'opening',d.state.opening?0:100)
  else send([d],'power',!d.state.power)
 }
-const on=d=>d.isRobot?job(d).status==='清扫中':!!(d.state.power||d.state.opening)
-const info=d=>d.isRobot?job(d).status||'待机':!d.online?'离线':d.state.opening!=null?'开合 '+d.state.opening+'%':!on(d)?'已关闭':d.type==='light'?'亮度 '+d.state.brightness+'%':d.state.targetTemp!=null?d.state.targetTemp+'°C':'运行中'
+const on=d=>d.isWindow?d.open:d.isRobot?job(d).status==='清扫中':!!(d.state.power||d.state.opening)
+const info=d=>d.isWindow?(d.open?'已打开':'已关闭'):d.isRobot?job(d).status||'待机':!d.online?'离线':d.state.opening!=null?'开合 '+d.state.opening+'%':!on(d)?'已关闭':d.type==='light'?'亮度 '+d.state.brightness+'%':d.state.targetTemp!=null?d.state.targetTemp+'°C':'运行中'
 const metric=ref('wh')
 const palette=['#166556','#de9150','#6395ba','#98b984','#b681a1','#c4af66','#648983','#988bc4']
 const shares=computed(()=>{
@@ -180,13 +206,13 @@ const ring=computed(()=>energy.value[metric.value]?'conic-gradient('+shares.valu
  <input class="search-device" v-if="page==='devices'" v-model="query" type="search" placeholder="搜索房间或设备" aria-label="搜索房间或设备">
  <div class="device-grid" :class="{rows:page==='devices'}">
   <article v-for="d in cards" :class="{lit:on(d)}" :key="d.id">
-   <div class="line"><i><AppIcon :name="home.catalog[d.type]?.icon||'devices'"/></i>
+   <div class="line"><i><AppIcon :name="d.isWindow?'window':home.catalog[d.type]?.icon||'devices'"/></i>
     <button class="star" :aria-label="'收藏'+d.name" @click="favorite(d.id)">{{stars.includes(d.id)?'★':'☆'}}</button>
     <button v-if="!d.isRobot" :aria-label="d.name+'开关'" class="switcher" :class="{on:on(d)}" :disabled="busy||!d.online" @click="flip(d)"></button>
    </div>
-   <button class="inspect" @click="$emit('open',d.id)">{{d.name}}<small>{{roomName(d.roomId)}}　·　{{info(d)}}</small></button>
-   <span v-if="page==='devices'" class="more-state">{{d.isRobot?info(d):Object.entries(d.state).filter(([k])=>labels[k]&&k!=='power').slice(0,3).map(([k,v])=>labels[k]+' '+display(v)).join('　')}}</span>
-   <button v-if="page==='devices'" class="go" @click="$emit('open',d.id)">详情　›</button>
+   <button class="inspect" @click="inspect(d)">{{d.name}}<small>{{roomName(d.roomId)}}　·　{{info(d)}}</small></button>
+   <span v-if="page==='devices'" class="more-state">{{d.isWindow?(home.env.weather?.raining?'降雨中 · 可手动开窗':'雨天自动关窗'):d.isRobot?info(d):Object.entries(d.state).filter(([k])=>labels[k]&&k!=='power').slice(0,3).map(([k,v])=>labels[k]+' '+display(v)).join('　')}}</span>
+   <button v-if="page==='devices'" class="go" @click="inspect(d)">详情　›</button>
   </article>
  </div>
  <p v-if="!cards.length" class="empty">暂无{{filter==='全部'?'':filter}}设备</p>
