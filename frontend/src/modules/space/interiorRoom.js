@@ -120,7 +120,7 @@ export function buildInterior({layout,devices,model,assets,openings,windows,mark
     box(g,0,17,0,w,34,5,0xede4d6)
     box(g,0,121,0,w,18,5,0xede4d6)
     box(g,0,34,0,w+3,2,7,trim)
-    const glass=box(g,0,73,0,w,77,1,night?0x305276:0x99ccde,false)
+    const glass=box(g,win.open ? -w/4 : 0,73,0,win.open ? w/2 : w,77,1,night?0x305276:0x99ccde,false)
     Object.assign(glass.material,{transparent:true,opacity:.48,roughness:.14,depthWrite:false})
     glass.material.emissive.setHex(night?0x102749:0x426077)
     for(const x of [1-w/2,0,w/2-1])box(g,x,73,0,1.6,78,3,frame,false)

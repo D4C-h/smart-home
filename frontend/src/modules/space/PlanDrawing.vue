@@ -51,6 +51,7 @@ function trailPoints(state,index){
   trailCache.set(state,{index,points})
   return points
 }
+const isOpen=id=>!props.previewOnly && home.value?.env?.openWindows?.includes(id)
 const windowsById = computed(() => {
   const windows = new Map(props.windows.map(window=>[window.id,window]))
   if (props.draft?.kind==='window'&&props.draft.valid)
@@ -137,11 +138,11 @@ defineExpose({toCanvasPoint,captureCoordinates})
       @pointerdown.stop="$emit('move','window',window.id,$event)"
       @keydown.enter.prevent.stop="$emit('select','window',window.id)"
       @keydown.space.prevent.stop="$emit('select','window',window.id)">
-      <title>{{roomsById.get(window.roomId)?.name}}窗户</title>
+      <title>{{roomsById.get(window.roomId)?.name}}窗户 · {{isOpen(window.id)?'已开':'已关'}}</title>
       <rect :x="Math.min(window.x1,window.x2)-7" :y="Math.min(window.y1,window.y2)-7"
         :width="Math.abs(window.x2-window.x1)+14" :height="Math.abs(window.y2-window.y1)+14" fill="transparent"/>
       <line :x1="window.x1" :x2="window.x2" :y1="window.y1" :y2="window.y2" class="window-frame"/>
-      <line :x1="window.x1" :x2="window.x2" :y1="window.y1" :y2="window.y2" class="window-glass"/>
+      <line :x1="window.x1" :x2="window.x2" :y1="window.y1" :y2="window.y2" class="window-glass" :class="{opened:isOpen(window.id)}"/>
     </g>
     <g v-for="door in openingMarks" :key="door.id" class="plan-door" :class="{'plan-entrance':door.entrance}" :data-door-id="door.id"
       :role="editable?'button':undefined" :tabindex="editable?0:undefined" :aria-label="door.entrance?'入户门':'房门'" :aria-pressed="editable?selection?.id===door.id:undefined"
@@ -252,6 +253,7 @@ defineExpose({toCanvasPoint,captureCoordinates})
 .door-guide.window-guide {stroke:#548ba6;}
 .window-frame {stroke:#548ba6;stroke-width:7;}
 .window-glass {stroke:#d9edf3;stroke-width:3;}
+.window-glass.opened {stroke:#39cc90;stroke-width:5;stroke-dasharray:5 2;}
 .editable .plan-door { cursor:pointer; }
 .door-base {stroke:#f4f3e8;stroke-width:11;}
 .door-threshold {stroke:#397e66;stroke-width:3;stroke-dasharray:3 2;pointer-events:none;}

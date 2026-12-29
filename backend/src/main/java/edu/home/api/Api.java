@@ -92,6 +92,12 @@ class Api {
         @RequestParam(defaultValue="10") int minutes,HttpServletRequest q){
         user(q,false);return w.roomHistory(id,minutes);
     }
+    @PutMapping({"/windows","/windows/{id}"}) Object window(@PathVariable(required=false) String id,@RequestBody ObjectNode body,HttpServletRequest q){
+        user(q,false);
+        if(!body.path("open").isBoolean())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"窗户状态无效");
+        w.window(id,body.get("open").asBoolean());
+        return w.environment();
+    }
     @GetMapping("/env/latest") Object env(HttpServletRequest q){user(q,false);return w.environment();}
     @PutMapping("/env/latest") Object env(@RequestBody ObjectNode in,HttpServletRequest q){user(q,true);return w.environment(in);}
     @GetMapping("/scenes") Object scenes(HttpServletRequest q){user(q,false);return w.scenes();}

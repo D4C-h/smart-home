@@ -123,6 +123,7 @@ const action={chat,inbox,timers}
  </aside>
  <main class="content">
   <header class="head"><h1>{{pages[page][0]}}</h1>
+   <Weather v-if="home"/>
    <button class="alarm" aria-label="通知" @click="toggle(action.inbox)"><AppIcon name="bell"/><i v-if="notices.some(n=>!n.read)"/></button>
    <button class="alarm" title="定时任务" aria-label="定时任务" @click="toggle(action.timers)"><AppIcon name="clock"/></button>
    <button class="ai" @click="toggle(action.chat)"><AppIcon name="voice"/>AI 管家</button>
@@ -138,7 +139,7 @@ const action={chat,inbox,timers}
   <AutomationPanel v-if="page==='automation'" v-model="roomId"/>
   <div v-if="page==='environment'||page==='scenes'" class="two">
    <LiveScenes v-if="page==='scenes'" class="panel" v-model="roomId"/>
-   <div v-else class="panel roomlist"><h2>房间概况</h2><button v-for="r in home.layout.rooms" :class="{chosen:r.id===roomId}" @click="roomId=r.id"><AppIcon name="home"/>{{r.name}}<span>{{home.env.rooms[r.id]?.indoor}} °C　 {{home.env.rooms[r.id]?.humidity}}%</span></button><Weather/>
+   <div v-else class="panel roomlist"><h2>房间概况</h2><button v-for="r in home.layout.rooms" :class="{chosen:r.id===roomId}" @click="roomId=r.id"><AppIcon name="home"/>{{r.name}}<span>{{home.env.rooms[r.id]?.indoor}} °C　 {{home.env.rooms[r.id]?.humidity}}%</span></button>
     <div class="wind"><h2>全国风场 <a href="https://www.windy.com/?35,105,4" target="_blank" rel="noopener">打开大图 ↗</a></h2>
     <iframe title="中国区域天气与动态风场" loading="lazy" referrerpolicy="no-referrer" src="https://embed.windy.com/embed.html?type=map&amp;location=coordinates&amp;metricTemp=°C&amp;metricWind=m%2Fs&amp;zoom=3&amp;overlay=wind&amp;product=ecmwf&amp;level=surface&amp;lat=35&amp;lon=105"></iframe></div></div>
    <RoomEnvironment class="panel" v-model="roomId"/>

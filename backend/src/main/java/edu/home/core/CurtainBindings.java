@@ -15,6 +15,8 @@ public final class CurtainBindings {
 
     private record Window(String roomId, Line2D.Double span) {}
 
+    public Set<String> windowIds() { return Collections.unmodifiableSet(windows.keySet()); }
+
     public CurtainBindings(ObjectNode plan) {
         Map<String, JsonNode> rooms = new LinkedHashMap<>();
         for (var room : plan.path("rooms")) rooms.put(room.path("id").asText(), room);

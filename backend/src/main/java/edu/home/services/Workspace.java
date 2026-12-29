@@ -153,6 +153,19 @@ public class Workspace {
     @Transactional(readOnly=true)
     public ObjectNode commandResult(String user,String id){return r.get("cmd:"+user+":"+id);}
     @Transactional(readOnly=true)
+    public ObjectNode weatherSource(){return r.get("weatherSource");}
+    public void applyWeather(ObjectNode source,ObjectNode report){
+        lock();
+        r.put("weatherSource",source);
+        rooms.weather(report);
+    }
+    public void weatherFailure(){
+        lock();
+        var env=r.get("env");
+        env.put("weatherError","实时天气更新失败，请检查网络和和风天气配置");
+        r.put("env",env);
+    }
+    public void window(String id,boolean open){lock();rooms.window(id,open);}
     public ObjectNode environment(){return r.get("env");}
     @Transactional(readOnly=true)
     public List<ObjectNode> scenes(){return r.list("scene:");}

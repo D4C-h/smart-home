@@ -223,7 +223,9 @@ function draw() {
   const openings = layoutDoors(layout)
   const entrance=entranceOpening(layout.entrance,layout.rooms)
   if (entrance) openings.push(entrance)
-  const windows=layoutWindows(layout,entrance)
+  const windows=layoutWindows(layout,entrance).map(win=>({
+    ...win,open:!props.previewOnly && home.value?.env?.openWindows?.includes(win.id)
+  }))
   const windowsById=new Map(windows.map(window=>[window.id,window]))
   const roomId=walking.value||props.editable||!rooms.has(focus.value)?'':focus.value
   scene.background.setHex(night.value?0x18283c:0xe9e6df)
@@ -291,7 +293,7 @@ function drawBasic(layout,openings,windows){
     glass.position.y=14
     glass.rotation.y=rotation
     glass.material.transparent=true
-    glass.material.opacity=.62
+    glass.material.opacity=window.open ? .15 :.62
     markEditable(glass,'window',window.id)
     glass.userData.window=window
     windowTargets.push(glass)
@@ -473,7 +475,7 @@ watch(()=>props.layout.rooms.map(r=>r.id).join(','),()=>{
   if(!props.layout.rooms.some(r=>r.id===focus.value))focus.value=''
 })
 watch(()=>props.placing,placing=>{if(placing)orbitOnly.value=false})
-watch(() => JSON.stringify([props.layout,props.editable,props.previewOnly,props.selection,[...(props.overlapIds||[])].filter(id=>typeof id==='string'),home.value?.catalog,home.value?.devices.map(d=>[d.id,d.statusVersion,d.online]),
+watch(() => JSON.stringify([props.layout,home.value?.env?.openWindows,props.editable,props.previewOnly,props.selection,[...(props.overlapIds||[])].filter(id=>typeof id==='string'),home.value?.catalog,home.value?.devices.map(d=>[d.id,d.statusVersion,d.online]),
   Object.entries(home.value?.robots||{}).map(([id,job])=>[id,job.routeStale,job.status])]),draw)
 onBeforeUnmount(() => { stopWalk?.();window.removeEventListener('keydown',collapse);observer?.disconnect();clearModel();assets?.dispose();scene?.children.forEach(light=>light.shadow?.dispose());controls?.dispose();renderer?.dispose?.() })
 </script>
