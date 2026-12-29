@@ -32,7 +32,7 @@ class WeatherApi {
         var bytes=new ByteArrayInputStream(res.body());
         try(InputStream input=res.headers().firstValue("Content-Encoding").orElse("").equalsIgnoreCase("gzip")?new GZIPInputStream(bytes):bytes){
             var root=json.readTree(input);
-            if(!"200".equals(root.path("code").asText()))throw new IOException();
+            if(root.has("code") && !"200".equals(root.path("code").asText()))throw new IOException();
             return root;
         }
     }
@@ -44,30 +44,46 @@ class WeatherApi {
             throw new ResponseStatusException(SERVICE_UNAVAILABLE,"未配置和风天气");
         if((lon==null)!=(lat==null)||lon!=null&&!(Math.abs(lon)<=180&&Math.abs(lat)<=90))
             throw new ResponseStatusException(BAD_REQUEST,"定位坐标无效");
-        String location=lon==null?"101210101":String.format(Locale.ROOT,"%.2f,%.2f",lon,lat);
+        String location=lon==null?"30.28/120.15":String.format(Locale.ROOT,"%.2f/%.2f",lat,lon);
         long now=System.currentTimeMillis();
         cache.values().removeIf(e->e.until<=now);
-        if(cache.containsKey(location))return cache.get(location).data;
+        String cacheKey=lon==null?"hangzhou":location;
+        if(cache.containsKey(cacheKey))return cache.get(cacheKey).data;
         try{
-            String city="杭州",code=location;
+            var weather=get("/weather/v1/current/"+location+"?lang=zh");
+            if(!weather.at("/temperature/value").isNumber())throw new IOException();
+            String city="杭州";
             if(lon!=null){
-                var geo=get("/geo/v2/city/lookup?location="+location+"&number=1").at("/location/0");
-                code=geo.path("id").asText();
-                if(!code.matches("[A-Za-z0-9_-]+"))throw new IOException();
-                city=geo.path("name").asText();
-                String parent=geo.path("adm2").asText();
-                if(!city.equals(parent))city=parent+" "+city;
+                city="当前位置";
+                try {
+                    String coords=String.format(Locale.ROOT,"%.2f,%.2f",lon,lat);
+                    var geo=get("/geo/v2/city/lookup?location="+coords+"&number=1").at("/location/0");
+                    String name=geo.path("name").asText(),parent=geo.path("adm2").asText();
+                    if(!name.isBlank())city=parent.isBlank()||name.equals(parent)?name:parent+" "+name;
+                } catch(IOException | ResponseStatusException ignored) {
+                    // City labels are optional when the credential only allows weather requests.
+                }
             }
-            var weather=get("/v7/weather/now?location="+code).path("now");
             var out=new LinkedHashMap<String,String>();
             out.put("city",city);
-            for(String field:List.of("obsTime","temp","feelsLike","text","windDir","windScale","humidity","precip"))
-                out.put(field,weather.path(field).asText("—"));
-            if(!weather.hasNonNull("temp"))throw new IOException();
+            out.put("obsTime",java.time.OffsetDateTime.parse(weather.path("validTime").asText())
+                .atZoneSameInstant(java.time.ZoneId.of("Asia/Shanghai")).toOffsetDateTime().toString());
+            out.put("text",weather.at("/condition/text").asText("—"));
+            out.put("temp",weather.at("/temperature/value").asText());
+            out.put("feelsLike",weather.at("/feelsLike/value").asText("—"));
+            var humidity=weather.path("humidity");
+            out.put("humidity",humidity.isNumber()?String.valueOf(Math.round(humidity.asDouble()*100)):"—");
+            var degree=weather.at("/wind/direction/degree");
+            String[] directions={"北","东北","东","东南","南","西南","西","西北"};
+            out.put("windDir",degree.isNumber()?directions[Math.floorMod(Math.round(degree.asDouble()/45),8)]+"风":"—");
+            out.put("windScale",weather.at("/wind/scale").asText("—"));
+            out.put("precip",weather.at("/precipitation/amount/value").asText("—"));
             if(cache.size()>=64)cache.remove(cache.keySet().iterator().next());
-            cache.put(location,new Entry(now+600000,out));
+            var fetchedAt=java.time.Instant.now();
+            out.put("updatedAt",fetchedAt.toString());
+            cache.put(cacheKey,new Entry(fetchedAt.toEpochMilli()+600000,out));
             return out;
-        }catch(IOException|InterruptedException e){
+        }catch(IOException|InterruptedException|java.time.DateTimeException e){
             if(e instanceof InterruptedException)Thread.currentThread().interrupt();
             throw new ResponseStatusException(BAD_GATEWAY,"天气暂不可用，请稍后刷新");
         }
