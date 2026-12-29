@@ -1,5 +1,6 @@
 <script setup>
 import {ref,watch,onMounted,onBeforeUnmount} from 'vue'
+const weatherDialog=ref(null)
 import Weather from '../frontend/src/Weather.vue'
 import TimerPanel from '../frontend/src/TimerPanel.vue'
 import Assistant from '../frontend/src/Assistant.vue'
@@ -123,7 +124,7 @@ const action={chat,inbox,timers}
  </aside>
  <main class="content">
   <header class="head"><h1>{{pages[page][0]}}</h1>
-   <Weather v-if="home"/>
+   <Weather v-if="home" ref="weatherDialog"/>
    <button class="alarm" aria-label="通知" @click="toggle(action.inbox)"><AppIcon name="bell"/><i v-if="notices.some(n=>!n.read)"/></button>
    <button class="alarm" title="定时任务" aria-label="定时任务" @click="toggle(action.timers)"><AppIcon name="clock"/></button>
    <button class="ai" @click="toggle(action.chat)"><AppIcon name="voice"/>AI 管家</button>
@@ -133,7 +134,7 @@ const action={chat,inbox,timers}
    <div class="panel"><i>{{account[0].toUpperCase()}}</i><h2>{{account}}</h2><p>{{role==='admin'?'家庭管理员 · 可管理户型、场景和设备':'家庭成员 · 可使用设备和已启用的场景'}}</p><button @click="logout">退出登录</button></div>
    <FamilyMembers/>
   </section>
-  <Dashboard :key="page" v-if="['overview','devices','energy'].includes(page)" :page="page" :dirty="layoutDirty" @open="openDevice" @timers="toggle(action.timers)"/>
+  <Dashboard :key="page" v-if="['overview','devices','energy'].includes(page)" :page="page" :dirty="layoutDirty" @open="openDevice" @window="weatherDialog.showWindow($event)" @timers="toggle(action.timers)"/>
   <SpaceModule v-if="visited" v-show="page==='space'" v-model:editing="editingLayout" @open-device="openDevice" @open-room="openRoom" @layout-dirty="layoutDirty=$event"/>
   <Inventory v-if="page==='inventory'" class="panel" :layout-dirty="layoutDirty" @open-device="openDevice"/>
   <AutomationPanel v-if="page==='automation'" v-model="roomId"/>

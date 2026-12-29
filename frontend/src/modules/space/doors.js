@@ -116,6 +116,14 @@ export function layoutWindows(layout,entrance) {
     : exampleWindows(layout.rooms,entrance)
 }
 
+// Use the same numbering for saved and generated windows across views.
+export function windowControls(layout,env) {
+  const open=new Set(env.openWindows || [])
+  return layoutWindows(layout,entranceOpening(layout.entrance,layout.rooms)).map((win,i)=>({
+    id:win.id,roomId:win.roomId,name:'窗户 '+(i+1),open:open.has(win.id)
+  }))
+}
+
 export function exampleWindows(rooms,entrance) {
   const outside=exteriorWalls(rooms)
   const result=[]

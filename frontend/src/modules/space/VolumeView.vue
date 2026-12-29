@@ -19,7 +19,7 @@ import { layoutDoors, entranceOpening, layoutWindows, exteriorWalls, wallPieces 
 import { curtainAnchor, curtainType } from './curtains.js'
 
 const props = defineProps({layout:{type:Object,required:true},editable:Boolean,previewOnly:Boolean,placing:Boolean,placingCurtain:Boolean,selection:Object,overlapIds:Set})
-const emit = defineEmits(['device-click','move','pointer-move','pointer-up','pointer-cancel','place','drag-over','drop','clear-preview'])
+const emit = defineEmits(['window-click','device-click','move','pointer-move','pointer-up','pointer-cancel','place','drag-over','drop','clear-preview'])
 const host = ref(null)
 const webgl=ref(false)
 const walking=ref(false),nearby=ref(null),currentRoom=ref('')
@@ -370,8 +370,11 @@ function pick(event) {
   if (!press || props.previewOnly || walking.value || props.editable || !renderer) return
   press=null
   const ray=screenRay(event,renderer.domElement.getBoundingClientRect())
-  const hit=ray.intersectObjects(targets)[0]
-  if (hit) emit('device-click',hit.object.userData.id)
+  const hit=ray.intersectObjects([...targets,...windowTargets])[0]
+  if (!hit) return
+  const {window:win,id}=hit.object.userData
+  if (win) emit('window-click',win.id)
+  else emit('device-click',id)
 }
 
 
@@ -488,7 +491,7 @@ onBeforeUnmount(() => { stopWalk?.();window.removeEventListener('keydown',collap
   </div>
   <RoomInsights v-else-if="!editable&&webgl" :layout="layout" @layer="changeLayer">
     <template #views>
-    <span v-if="expanded">单击设备开关 · 双击进入控制面板</span>
+    <span v-if="expanded">单击设备或窗户切换开关 · 双击设备打开控制面板</span>
     <button @click="enterWalk">第一人称</button>
     <select aria-label="三维房间特写" :disabled="overlayActive" v-model="focus">
       <option value="">全屋视角</option>

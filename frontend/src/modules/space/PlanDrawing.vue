@@ -27,7 +27,7 @@ const props = defineProps({
   selection: { type: Object, default: null },
   draft: { type: Object, default: null },
 })
-defineEmits(['device-click','open-room','select', 'move', 'open-device','select-robot'])
+const emit=defineEmits(['window-click','device-click','open-room','select', 'move', 'open-device','select-robot'])
 
 const drawing = ref(null)
 const openingMarks = computed(() => props.entrance ? [...props.openings,{...props.entrance,id:'entrance'}] : props.openings)
@@ -50,6 +50,10 @@ function trailPoints(state,index){
   const points=(state.cleanedTrail ?? state.route.slice(0,index+1)).map(p=>p.x+','+p.y).join(' ')
   trailCache.set(state,{index,points})
   return points
+}
+function activateWindow(id){
+  if(props.editable) emit('select','window',id)
+  else if(!props.previewOnly) emit('window-click',id)
 }
 const isOpen=id=>!props.previewOnly && home.value?.env?.openWindows?.includes(id)
 const windowsById = computed(() => {
@@ -133,11 +137,13 @@ defineExpose({toCanvasPoint,captureCoordinates})
       </template>
     </g>
     <g v-for="window in windows" :key="window.id" class="plan-window" :data-window-id="window.id"
-      :role="editable?'button':undefined" :tabindex="editable?0:undefined" aria-label="窗户"
-      :aria-pressed="editable?selection?.id===window.id:undefined"
+      :role="editable||!previewOnly?'button':undefined" :tabindex="editable||!previewOnly?0:undefined"
+      :aria-label="(roomsById.get(window.roomId)?.name || '')+'窗户'"
+      :aria-pressed="editable?selection?.id===window.id:previewOnly?undefined:isOpen(window.id)"
+      @click="!editable && activateWindow(window.id)"
       @pointerdown.stop="$emit('move','window',window.id,$event)"
-      @keydown.enter.prevent.stop="$emit('select','window',window.id)"
-      @keydown.space.prevent.stop="$emit('select','window',window.id)">
+      @keydown.enter.prevent.stop="!$event.repeat && activateWindow(window.id)"
+      @keydown.space.prevent.stop="!$event.repeat && activateWindow(window.id)">
       <title>{{roomsById.get(window.roomId)?.name}}窗户 · {{isOpen(window.id)?'已开':'已关'}}</title>
       <rect :x="Math.min(window.x1,window.x2)-7" :y="Math.min(window.y1,window.y2)-7"
         :width="Math.abs(window.x2-window.x1)+14" :height="Math.abs(window.y2-window.y1)+14" fill="transparent"/>
@@ -247,9 +253,9 @@ defineExpose({toCanvasPoint,captureCoordinates})
 .room-lilac { fill: #ebe5ef; }
 .room-new { fill: #dcebe2; }
 .room-texture, .room-label, .furniture-icon { pointer-events: none; }
-.plan-window {cursor:help;}
+.plan-window[role="button"] {cursor:pointer;}
 .editable .plan-window,.editable .plan-door {cursor:grab;touch-action:none;}
-.plan-window[aria-pressed="true"] .window-frame {stroke:#266d91;stroke-width:11;}
+.editable .plan-window[aria-pressed="true"] .window-frame {stroke:#266d91;stroke-width:11;}
 .door-guide.window-guide {stroke:#548ba6;}
 .window-frame {stroke:#548ba6;stroke-width:7;}
 .window-glass {stroke:#d9edf3;stroke-width:3;}
