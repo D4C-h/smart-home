@@ -19,7 +19,7 @@ import { layoutDoors, entranceOpening, layoutWindows, exteriorWalls, wallPieces 
 import { curtainAnchor, curtainType } from './curtains.js'
 
 const props = defineProps({layout:{type:Object,required:true},editable:Boolean,placing:Boolean,placingCurtain:Boolean,selection:Object,overlapIds:Set})
-const emit = defineEmits(['open-device','select-robot','move','pointer-move','pointer-up','pointer-cancel','place','drag-over','drop','clear-preview'])
+const emit = defineEmits(['device-click','move','pointer-move','pointer-up','pointer-cancel','place','drag-over','drop','clear-preview'])
 const host = ref(null)
 const webgl=ref(false)
 const walking=ref(false),nearby=ref(null),currentRoom=ref('')
@@ -336,7 +336,7 @@ function captureCoordinates(height=floorLevel){
   return event=>projectPoint(screenRay(event,bounds,view,window.scrollX-scrollX,window.scrollY-scrollY),height)
 }
 
-defineExpose({toCanvasPoint,captureCoordinates})
+defineExpose({toCanvasPoint,captureCoordinates,collapseView(){ expanded.value=false }})
 
 function startEdit(event){
   if(!props.editable||orbitOnly.value||event.button!==0||!renderer)return
@@ -355,22 +355,23 @@ function place(event){
   if(point)emit('place',point)
 }
 
-function pick(event, robotOnly=false) {
-  if(walking.value||props.editable||!renderer)return
+let press
+function startPress(event) {
+  press = event.isPrimary && event.button === 0 ? event : null
+  startEdit(event)
+}
+function trackPress(event) {
+  if (press && Math.hypot(event.clientX-press.clientX,event.clientY-press.clientY)>5) press=null
+}
+function pick(event) {
+  trackPress(event)
+  if (!press || walking.value || props.editable || !renderer) return
+  press=null
   const ray=screenRay(event,renderer.domElement.getBoundingClientRect())
   const hit=ray.intersectObjects(targets)[0]
-  if (hit){
-    const id=hit.object.userData.id
-    if(props.layout.furniture.some(item=>item.id===id&&item.type===robotType)){
-      expanded.value=false
-      emit('select-robot',id)
-    }
-    else if(!robotOnly){
-      expanded.value=false
-      emit('open-device',id)
-    }
-  }
+  if (hit) emit('device-click',hit.object.userData.id)
 }
+
 
 function updateControls(){
   if(!controls)return
@@ -485,6 +486,7 @@ onBeforeUnmount(() => { stopWalk?.();window.removeEventListener('keydown',collap
   </div>
   <RoomInsights v-else-if="!editable&&webgl" :layout="layout" @layer="changeLayer">
     <template #views>
+    <span v-if="expanded">单击设备开关 · 双击进入控制面板</span>
     <button @click="enterWalk">第一人称</button>
     <select aria-label="三维房间特写" :disabled="overlayActive" v-model="focus">
       <option value="">全屋视角</option>
@@ -497,10 +499,10 @@ onBeforeUnmount(() => { stopWalk?.();window.removeEventListener('keydown',collap
     <template #expand><button @click="expanded=!expanded">{{expanded?'退出大图':'放大展示'}}</button></template>
   </RoomInsights>
   <div ref="host" class="volume" :class="{editable,placing:placing&&!orbitOnly,orbitOnly}" :aria-label="editable?'可编辑的三维户型':'交互式三维户型'"
-    @pointerdown.capture="startEdit" @pointermove="!orbitOnly&&$emit('pointer-move',$event)"
+    @pointerdown.capture="startPress" @pointermove.capture="trackPress" @pointercancel.capture="press=null" @pointermove="!orbitOnly&&$emit('pointer-move',$event)"
     @pointerup="$emit('pointer-up',$event)" @pointercancel="$emit('pointer-cancel',$event)"
     @lostpointercapture="$emit('pointer-cancel',$event)"
-    @dragover="!orbitOnly&&$emit('drag-over',$event)" @drop="!orbitOnly&&$emit('drop',$event)" @click="editable?place($event):pick($event,true)" @dblclick="pick"></div>
+    @dragover="!orbitOnly&&$emit('drag-over',$event)" @drop="!orbitOnly&&$emit('drop',$event)" @click="editable?place($event):pick($event)"></div>
   <aside v-if="panel" class="walk-panel" @keydown.stop.esc="panel=false">
     <button class="resume" @click="panel=false">继续漫游 · Esc</button>
     <LiveDevices inline/>

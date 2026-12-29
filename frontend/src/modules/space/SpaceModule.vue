@@ -232,11 +232,10 @@ watch(() => routeDraft.value ? JSON.stringify(routeDraft.value) : '',(serialized
 })
 
 const instructions = computed(() => {
-  if (volume.value&&!editing.value) return '拖动旋转，滚轮缩放，双击设备打开控制面板'
+  if (!editing.value) return '单击设备切换开关 · 双击设备打开控制面板 · '+(volume.value?'拖动旋转，滚轮缩放':'单击房间查看环境')
   if (editing.value && placement.value?.type === curtainType) return curtainPlacementMessage
   if (notice.value) return notice.value
   if (volume.value) return placement.value ? '在三维图上点击房间放置' : '左键拖动物件，右键拖动或拖拽空白处旋转'
-  if (!editing.value) return '单击房间查看环境，双击设备打开控制面板'
   if (tool.value === 'rectangle') return layout.value.rooms.length ? '沿已有墙体拖出一个矩形房间' : '在空白处按下并拖动，绘制第一个房间'
   if (tool.value === 'door') return '在两个相邻房间的共用墙上点击放置门'
   if (tool.value === 'entrance') return '点击房间外墙设置入户门，每套户型可以设置一扇'
@@ -398,6 +397,58 @@ function addRoom(candidate) {
   layout.value.rooms.push({id,name,tone:'new',...candidate})
   selection.value = {kind:'room',id}
   commit('已添加'+name+removeInvalidOpenings())
+}
+
+const clicks = new Map()
+const switching = new Set()
+function cancelClicks() {
+  clicks.forEach(timer=>clearTimeout(timer))
+  clicks.clear()
+}
+watch([editing,volume],cancelClicks)
+onBeforeUnmount(cancelClicks)
+
+function clickDevice(id) {
+  if (editing.value) return
+  // Resolve both clicks before sending a command, even on the shared 3D canvas.
+  if (clicks.has(id)) {
+    clearTimeout(clicks.get(id))
+    clicks.delete(id)
+    if (volume.value) volumeDrawing.value?.collapseView()
+    if (activeRobot.value?.id===id) openRobot(id)
+    else openDevice(id)
+    return
+  }
+  clicks.set(id,setTimeout(()=>{
+    clicks.delete(id)
+    toggleDevice(id)
+  },350))
+}
+
+async function toggleDevice(id) {
+  if (editing.value || switching.has(id) || !home.value) return
+  if (activeRobot.value?.id===id) {
+    if (robotState.value.status==='归位中') return notify('扫地机器人正在归位')
+    return toggleRobot()
+  }
+  const device=home.value.devices.find(d=>d.id===id)
+  if (!device) return
+  if (!device.online) return notify(device.name+' 已离线',true)
+  const {power,opening}=device.state
+  const curtain=typeof opening==='number'
+  if (!curtain && typeof power!=='boolean') return notify('此设备没有电源开关，请双击查看详情')
+  switching.add(id)
+  try {
+    await api('/devices/'+id+'/commands','POST',{
+      requestId:crypto.randomUUID(), capability:curtain?'opening':'power',
+      value:curtain?(opening>0?0:100):!power
+    })
+    await refresh()
+  } catch (e) {
+    notify(e.message,true)
+  } finally {
+    switching.delete(id)
+  }
 }
 
 function openDevice(id) {
@@ -970,7 +1021,7 @@ function deleteOpening(event) {
         :placing="!!placement" :placing-curtain="placement?.type===curtainType" :selection="selection" :overlap-ids="volumeOverlapIds"
         @move="startMove" @pointer-move="previewPointer" @pointer-up="finishMove" @pointer-cancel="cancelMove"
         @place="placeAt" @drag-over="previewDrop" @drop="dropTemplate" @clear-preview="draft=null"
-        @open-device="openDevice" @select-robot="openRobot"/>
+        @device-click="clickDevice"/>
       <div v-else class="plan-stage" :class="{ 'is-placing': placement || tool, 'is-moving': move, 'is-drawing-room': tool==='rectangle' }"
         @dragover="previewDrop" @drop="dropTemplate" @dragleave.self="draft = null"
         @pointerdown.capture="startRectangle"
@@ -981,7 +1032,7 @@ function deleteOpening(event) {
             :openings="openings" :entrance="entrance" :windows="windows" :door-preview="doorPreview" :wall-preview="wallPreview"
             :editable="canEdit" :selection="selection" :draft="draft" :active-robot-id="activeRobot?.id"
             :overlap-ids="overlapIds" :preview-overlap="overlapIds.has(move?.original.id || previewFurnitureId)"
-            @select="select" @move="startMove" @open-device="openDevice" @select-robot="openRobot"/>
+            @select="select" @move="startMove" @device-click="clickDevice" @open-device="openDevice" @select-robot="openRobot"/>
         </div>
       </div>
       <p v-if="(draft?.valid===false && draft.message) || roomError" class="plan-warning plan-error" role="alert">
